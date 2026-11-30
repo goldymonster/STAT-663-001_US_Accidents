@@ -1,7 +1,7 @@
 # ==============================================================================
 # VIRGINIA TRAFFIC SAFETY EXECUTIVE DASHBOARD (ACCESSIBLE & WCAG-ENHANCED)
 # Office of the Governor | Highway Safety & Infrastructure Analytics
-# Authors: Matthew Goldenberg & Maria Wood (STAT 663)
+# Authors: Matthew Goldenberg & Maria Wood
 # ==============================================================================
 # Required packages:
 # install.packages(c("shiny", "bslib", "tidyverse", "lubridate", "plotly",
@@ -23,7 +23,7 @@ library(writexl)
 options(tigris_use_cache = TRUE)
 
 # ==============================================================================
-# 1. REPRODUCIBLE DATA LOADING, PREPROCESSING & M4 NEAR-DUPLICATE REMOVAL
+# 1. REPRODUCIBLE DATA LOADING, PREPROCESSING & NEAR-DUPLICATE REMOVAL
 # ==============================================================================
 data_paths <- c(
   "../Data/Virginia_Accidents_With_Pop.csv",
@@ -56,11 +56,11 @@ classify_weather_simple <- function(w) {
   )
 }
 
-# M4 Standard Space-Time Near-Duplicate Filter (<= 2 minutes, <= 100 meters)
+# Space-Time Near-Duplicate Filter (<= 2 minutes, <= 100 meters)
 # Retains the earliest record in each 2-minute / 100-meter cluster (breaking
 # exact-second ties by highest Severity first) and guarantees zero remaining
-# kept pairs violate the M4 space-time independence threshold.
-deduplicate_m4_records <- function(df, time_thresh_sec = 120, dist_thresh_m = 100) {
+# kept pairs violate the space-time independence threshold.
+deduplicate_records <- function(df, time_thresh_sec = 120, dist_thresh_m = 100) {
   has_id <- "ID" %in% names(df)
   df_ord <- if (has_id) {
     df %>% arrange(Start_Time, desc(Severity), End_Time, ID)
@@ -137,30 +137,30 @@ acc_clean <- acc_raw %>%
   ) %>%
   filter(!is.na(census_name), !is.na(Severity), !is.na(Year), !is.na(Start_Time))
 
-# Execute M4 near-duplicate removal once at app startup
-m4_time_window_sec <- 120
-m4_dist_thresh_m   <- 100
-m4_dedup_res       <- deduplicate_m4_records(
+# Execute space-time near-duplicate removal once at app startup
+dedup_time_window_sec <- 120
+dedup_dist_thresh_m   <- 100
+dedup_res             <- deduplicate_records(
   acc_clean,
-  time_thresh_sec = m4_time_window_sec,
-  dist_thresh_m   = m4_dist_thresh_m
+  time_thresh_sec = dedup_time_window_sec,
+  dist_thresh_m   = dedup_dist_thresh_m
 )
 
-acc                 <- m4_dedup_res$data
-n_before_m4_dedup   <- nrow(acc_clean)
-n_m4_dups_removed   <- m4_dedup_res$n_removed
-n_after_m4_dedup    <- nrow(acc)
-pct_m4_dups_removed <- ifelse(n_before_m4_dedup > 0, (n_m4_dups_removed / n_before_m4_dedup) * 100, 0)
+acc              <- dedup_res$data
+n_before_dedup   <- nrow(acc_clean)
+n_dups_removed   <- dedup_res$n_removed
+n_after_dedup    <- nrow(acc)
+pct_dups_removed <- ifelse(n_before_dedup > 0, (n_dups_removed / n_before_dedup) * 100, 0)
 
-# Startup integrity assertion for M4 deduplication
+# Startup integrity assertion for deduplication
 stopifnot(
-  n_after_m4_dedup > 0,
-  n_after_m4_dedup + n_m4_dups_removed == n_before_m4_dedup
+  n_after_dedup > 0,
+  n_after_dedup + n_dups_removed == n_before_dedup
 )
 
-m4_dedup_audit_tbl <- tibble(
+dedup_audit_tbl <- tibble(
   Metric = c(
-    "M4 Deduplication Rule",
+    "Space-Time Deduplication Rule",
     "Tie-Breaking Rule (Identical Timestamp)",
     "Valid Virginia Records Before Deduplication",
     "Near-Duplicate API Records Removed (<=2 min, <=100 m)",
@@ -170,26 +170,26 @@ m4_dedup_audit_tbl <- tibble(
   Value = c(
     "Remove subsequent records within <= 2 minutes (120 s) AND <= 100 m (Haversine) of a retained record",
     "Retain earliest record; break exact-second ties by highest Severity first",
-    comma(n_before_m4_dedup),
-    comma(n_m4_dups_removed),
-    paste0(sprintf("%.2f", pct_m4_dups_removed), "%"),
-    comma(n_after_m4_dedup)
+    comma(n_before_dedup),
+    comma(n_dups_removed),
+    paste0(sprintf("%.2f", pct_dups_removed), "%"),
+    comma(n_after_dedup)
   )
 )
 
-m4_dedup_note <- paste0(
-  "M4 Deduplication Active (<=2 min, <=100 m): ",
-  comma(n_m4_dups_removed), " near-duplicate API alerts (",
-  sprintf("%.1f%%", pct_m4_dups_removed), ") removed; ",
-  comma(n_after_m4_dedup), " distinct incidents analyzed."
+dedup_note <- paste0(
+  "Space-Time Deduplication Active (<=2 min, <=100 m): ",
+  comma(n_dups_removed), " near-duplicate API alerts (",
+  sprintf("%.1f%%", pct_dups_removed), ") removed; ",
+  comma(n_after_dedup), " distinct incidents analyzed."
 )
 
-rm(acc_clean, m4_dedup_res)
+rm(acc_clean, dedup_res)
 
 min_acc_date <- min(acc$Accident_Date, na.rm = TRUE)
 max_acc_date <- max(acc$Accident_Date, na.rm = TRUE)
 
-# Pre-compute static county population & statewide accident summary (from M4-deduplicated data)
+# Pre-compute static county population & statewide accident summary (from deduplicated data)
 county_pop_ranks <- acc %>%
   group_by(GEOID, census_name) %>%
   summarise(
@@ -414,10 +414,10 @@ compute_simple_ci <- function(df, group_col, value_col, pop_col = NULL,
 }
 
 # ==============================================================================
-# CHAPTER 12 EXPLANATORY DESIGN HELPERS (LOW NON-DATA INK & CLEAN LABELS)
+# VISUAL DESIGN HELPERS (LOW NON-DATA INK & CLEAN DIRECT LABELS)
 # ==============================================================================
 # Clean white light theme erasing non-data ink across all bar, line, and CI charts
-theme_ch12_light <- function(base_size = 11.5, grid_axis = c("y", "x", "none")) {
+theme_exec_light <- function(base_size = 11.5, grid_axis = c("y", "x", "none")) {
   grid_axis <- match.arg(grid_axis)
   theme_minimal(base_size = base_size) +
     theme(
@@ -442,7 +442,7 @@ pct_axis_breaks <- function(lims) {
   b[b >= 0 & b <= 1]
 }
 
-# Ch. 12 Direct-Label Collision Avoidance (nudges ONLY label text y-positions, never data)
+# Direct-Label Collision Avoidance (nudges ONLY label text y-positions, never data)
 nudge_end_labels <- function(y_vals, y_min, y_max, min_gap_frac = 0.085) {
   k <- length(y_vals)
   if (k <= 1L) return(y_vals)
@@ -576,7 +576,7 @@ ui <- page_navbar(
       bs_icon("funnel-fill", class = "text-primary"),
       " ",
       tags$strong("Data Hygiene & Independence Filter: "),
-      m4_dedup_note
+      dedup_note
     )
   ),
   
@@ -634,7 +634,7 @@ ui <- page_navbar(
           class = "text-muted",
           bs_icon("compass"),
           tags$strong(" How to Read This Page: "),
-          "Near-duplicate API alerts logged within 2 minutes and 100 meters of a prior record are removed before analysis. First, compare your chosen locality group against Virginia statewide benchmarks in the banner above. Next, the highlighted top bar on each chart isolates the leading locality and weather driver with direct value labels. Finally, expand the Confidence Interval panel to inspect each locality's monthly average and time-adjusted likely range."
+          "Near-duplicate API alerts logged within 2 minutes and 100 meters of a prior record are removed before analysis. First, compare your chosen locality group against Virginia statewide benchmarks in the banner above. Next, the highlighted top bar on each chart isolates the highest-burden locality and weather driver with direct value labels. Finally, expand the Confidence Interval panel to inspect each locality's monthly average and time-adjusted likely range."
         )
       ),
       
@@ -693,7 +693,7 @@ ui <- page_navbar(
           ),
           card_footer(
             class = "text-muted small",
-            "Leading locality is highlighted in dark navy while comparison localities recede in light grey with direct end-of-bar labels (deduplicated within 2 min and 100 m). Switch Filter #3 on the left to weigh raw volume against per-resident impact."
+            "Highest-burden locality is highlighted in dark navy while comparison localities recede in light grey with direct end-of-bar labels (deduplicated within 2 min and 100 m). Switch Filter #3 on the left to weigh raw volume against per-resident impact."
           )
         ),
         card(
@@ -718,7 +718,7 @@ ui <- page_navbar(
         )
       ),
       
-      # Page 1 Confidence Interval Show/Hide Section (hybrid storytelling + statistical rigor)
+      # Page 1 Confidence Interval Show/Hide Section
       card(
         full_screen = TRUE,
         
@@ -760,7 +760,7 @@ ui <- page_navbar(
             
             tags$div(
               class = "text-muted small mt-2",
-              "How to read this chart (not a boxplot): The leading group is highlighted in crimson while comparison groups appear in muted slate, paired with exact figures in the adjacent table. Each diamond marks the Point Estimate and each horizontal bar shows the Simultaneous 95% Confidence Interval (Bonferroni-adjusted on M4-deduplicated records). Monthly averages are also time-adjusted for month-to-month correlation; multi-year averages (2016–2023) span shifting traffic and reporting levels."
+              "How to read this chart (not a boxplot): The highest-estimate group is highlighted in crimson while comparison groups appear in muted slate, paired with exact figures in the adjacent table. Each diamond marks the Point Estimate and each horizontal bar shows the Simultaneous 95% Confidence Interval (Bonferroni-adjusted on deduplicated records). Monthly averages are also time-adjusted for month-to-month correlation; multi-year averages (2016–2023) span shifting traffic and reporting levels."
             )
           )
         )
@@ -813,7 +813,7 @@ ui <- page_navbar(
         tags$small(
           class = "text-muted",
           bs_icon("check-circle"),
-          " Comparison Tip: Select up to 3 localities to compare their deduplicated monthly crash trends and weather risks head-to-head. Across every chart on this page, the leading locality is highlighted in crimson while comparison localities recede in muted grey. Raw crash counts are only displayed for 1 locality at a time so larger and smaller communities are always compared fairly."
+          " Comparison Tip: Select up to 3 localities to compare their deduplicated monthly crash trends and weather risks head-to-head. On the trend chart, crimson isolates one primary signal: either a sustained risk shift lasting more than 1/3 of the timeframe, or the locality finishing highest at period end. Raw crash counts are only displayed for 1 locality at a time so larger and smaller communities are always compared fairly."
         )
       ),
       
@@ -890,7 +890,7 @@ ui <- page_navbar(
           ),
           card_footer(
             class = "text-muted small",
-            "Leading weather risk is highlighted in crimson while comparison bars appear in muted grey with direct end-of-bar value labels. Inspect the chart below to see each locality's time-adjusted monthly weather range."
+            "Highest weather risk is highlighted in crimson while comparison bars appear in muted grey with direct end-of-bar value labels. Inspect the chart below to see each locality's time-adjusted monthly weather range."
           )
         )
       ),
@@ -917,7 +917,7 @@ ui <- page_navbar(
         ),
         card_footer(
           class = "text-muted small",
-          "How to read this chart (not a boxplot): Each row is directly labeled by weather category and locality (no legend needed), with the leading locality highlighted in crimson and comparison rows in muted slate alongside exact numbers in the table. Horizontal bars show Time-Adjusted Simultaneous 95% Confidence Intervals (Bonferroni-adjusted across 2016–2023)."
+          "How to read this chart (not a boxplot): Each row is directly labeled by weather category and locality (no legend needed), with the highest-burden locality highlighted in crimson and comparison rows in muted slate alongside exact numbers in the table. Horizontal bars show Time-Adjusted Simultaneous 95% Confidence Intervals (Bonferroni-adjusted across 2016–2023)."
         )
       ),
       
@@ -1189,7 +1189,7 @@ server <- function(input, output, session) {
       Current_Tier_Summary = overall_cnty %>%
         filter(Locality %in% p1_selected_counties()) %>%
         arrange(desc(Overall_Severe_Ratio_100k)),
-      M4_Deduplication_Audit = m4_dedup_audit_tbl
+      Deduplication_Audit = dedup_audit_tbl
     )
   })
   
@@ -1435,7 +1435,7 @@ server <- function(input, output, session) {
     ratio_str <- if (tot_pop > 0) number((tot_sev / tot_pop) * 100000, 0.1, big.mark = ",") else "0.0"
     
     msg <- paste0(
-      "Overview for ", p1_tier_label(), " (", p1_year_label(), ", M4 deduplicated): ",
+      "Overview for ", p1_tier_label(), " (", p1_year_label(), ", deduplicated): ",
       comma(tot_acc), " total crashes (", comps$total, "); ",
       rate_str, " severe crash share (", comps$rate, "); and ",
       ratio_str, " severe crashes per 100,000 residents (", comps$ratio, ")."
@@ -1458,7 +1458,7 @@ server <- function(input, output, session) {
     )
     scope_phrase <- ifelse(input$p1_pop_tier == "all", "Virginia (Top 15 Shown)", paste0("the ", p1_tier_short()))
     paste0(
-      top_row$census_name, " Leads ", scope_phrase,
+      top_row$census_name, " Ranks Highest in ", scope_phrase,
       " with ", top_val, " (", p1_year_label(), ")"
     )
   })
@@ -1478,7 +1478,7 @@ server <- function(input, output, session) {
     paste0(metric_phrase, " — ", scope_note)
   })
   
-  # Ch. 12 Explanatory Bar Chart: Focal #1 in Dark Navy, Peers in Light Grey, Direct Labels Always On
+  # Explanatory Bar Chart: Focal #1 in Dark Navy, Peers in Light Grey, Direct Labels Always On
   output$p1_county_plot <- renderPlotly({
     df <- p1_county_ranked()
     validate(need(nrow(df) > 0, "No locality records available for this selection."))
@@ -1490,9 +1490,9 @@ server <- function(input, output, session) {
       "severe_ratio"    = "Severe Traffic Crashes per 100,000 Residents"
     )
     
-    hi_con  <- isTRUE(input$a11y_high_contrast)
-    base_sz <- ifelse(hi_con, 13.5, 11.5)
-    lbl_sz  <- ifelse(hi_con, 3.6, 3.1)
+    hi_con   <- isTRUE(input$a11y_high_contrast)
+    base_sz  <- ifelse(hi_con, 13.5, 11.5)
+    lbl_sz   <- ifelse(hi_con, 3.6, 3.1)
     peer_col <- ifelse(hi_con, "#94A3B8", muted_bar)
     
     df <- df %>%
@@ -1506,7 +1506,7 @@ server <- function(input, output, session) {
           TRUE                              ~ comma(total_accidents)
         ),
         hover_txt = paste0(
-          "<b>", census_name, ifelse(is_top, " (#1 Leader)", ""), "</b><br>",
+          "<b>", census_name, ifelse(is_top, " (#1 Highest)", ""), "</b><br>",
           "Population: ", comma(population), "<br>",
           "Total Crashes: ", comma(total_accidents), "<br>",
           "Severe Crashes: ", comma(severe_accidents), "<br>",
@@ -1543,7 +1543,7 @@ server <- function(input, output, session) {
       scale_fill_manual(values = c("TRUE" = exec_navy, "FALSE" = peer_col)) +
       coord_flip() +
       labs(x = NULL, y = metric_label) +
-      theme_ch12_light(base_size = base_sz, grid_axis = "x") +
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
       theme(legend.position = "none")
     
     mult_hi <- ifelse(hi_con, 0.28, 0.22)
@@ -1647,7 +1647,7 @@ server <- function(input, output, session) {
     )
   })
   
-  # Ch. 12 Explanatory Bar Chart: Focal #1 in Teal, Peers in Light Grey, Direct Labels Always On
+  # Explanatory Bar Chart: Focal #1 in Teal, Peers in Light Grey, Direct Labels Always On
   output$p1_weather_plot <- renderPlotly({
     df <- p1_weather_summary()
     validate(
@@ -1709,7 +1709,7 @@ server <- function(input, output, session) {
         x = NULL,
         y = paste0("Share of Crashes That Are Severe in ", p1_tier_short(), " (%)")
       ) +
-      theme_ch12_light(base_size = base_sz, grid_axis = "x") +
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
       theme(legend.position = "none")
     
     ggplotly(p, tooltip = "text") %>%
@@ -1836,7 +1836,7 @@ server <- function(input, output, session) {
       ),
       "weather_binom_ci" = paste0(
         "How Reliable Are Weather Risk Differences in ", p1_tier_short(), "? ",
-        top_g$Group, " Leads at ", top_fmt, " (", p1_year_label(), ")"
+        top_g$Group, " Ranks Highest at ", top_fmt, " (", p1_year_label(), ")"
       )
     )
   })
@@ -1869,24 +1869,24 @@ server <- function(input, output, session) {
     plain_note <- switch(
       input$p1_ci_type,
       "monthly_ratio_ci" = paste0(
-        "Leading locality highlighted in crimson; peers in muted slate. Diamond = monthly average; bar = time-adjusted likely range across ",
+        "Highest-burden locality highlighted in crimson; peers in muted slate. Diamond = monthly average; bar = time-adjusted likely range across ",
         p1_tier_label(), " (", p1_year_label(), ").",
         trend_note
       ),
       "monthly_rate_ci" = paste0(
-        "Leading locality highlighted in crimson; peers in muted slate. Diamond = monthly severe share; bar = time-adjusted likely range across ",
+        "Highest-burden locality highlighted in crimson; peers in muted slate. Diamond = monthly severe share; bar = time-adjusted likely range across ",
         p1_tier_label(), " (", p1_year_label(), ").",
         trend_note
       ),
       "weather_binom_ci" = paste0(
-        "Leading weather condition highlighted in crimson; peers in muted slate. Diamond = severe share; bar = likely range in ",
+        "Highest-risk weather condition highlighted in crimson; peers in muted slate. Diamond = severe share; bar = likely range in ",
         p1_tier_label(), " (", p1_year_label(), ")."
       )
     )
     paste0(plain_note, stat_note)
   })
   
-  # Ch. 12 Explanatory CI Plot: Focal #1 in Crimson, Peers in Muted Slate, Light Theme
+  # Explanatory CI Plot: Focal #1 in Crimson, Peers in Muted Slate, Light Theme
   output$p1_ci_plot <- renderPlotly({
     df <- p1_ci_data()
     validate(need(nrow(df) > 0, "Insufficient data to compute confidence intervals."))
@@ -1953,7 +1953,7 @@ server <- function(input, output, session) {
         color = exec_crimson, shape = 18, size = pt_size + 0.5
       ) +
       labs(x = y_lab, y = NULL) +
-      theme_ch12_light(base_size = base_sz, grid_axis = "x") +
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
       theme(legend.position = "none")
     
     if (is_pct) {
@@ -1973,7 +1973,7 @@ server <- function(input, output, session) {
       )
   })
   
-  # Hybrid Page 1 CI Summary (plain-language CI teaching + time-adjustment explanation)
+  # Hybrid Page 1 CI Summary (plain-language CI explanation + time-adjustment note)
   output$p1_ci_sr_summary <- renderUI({
     df <- p1_ci_data()
     if (nrow(df) == 0) return(NULL)
@@ -2018,7 +2018,7 @@ server <- function(input, output, session) {
     }
     
     msg <- paste0(
-      "What this means (", p1_tier_label(), ", ", p1_year_label(), "; ", nrow(df), " groups shown, M4 deduplicated): ",
+      "What this means (", p1_tier_label(), ", ", p1_year_label(), "; ", nrow(df), " groups shown, deduplicated): ",
       "A ", ifelse(is_monthly, "time-adjusted simultaneous 95% confidence interval", "simultaneous 95% confidence interval"),
       " (shown as the likely range) gives a span of values consistent with the data, rather than relying on one single estimate. ",
       "For the highlighted highest group, ", top_g$Group, ", the estimated ", metric_name, " is ",
@@ -2137,7 +2137,7 @@ server <- function(input, output, session) {
       )
   })
   
-  # Dynamic KPI Titles, Lead Values & Comparison Lines
+  # Dynamic KPI Titles, Highest Values & Comparison Lines
   output$p2_kpi_total_title <- renderText({
     df <- p2_kpi_df()
     if (nrow(df) == 0) return("Total Recorded Crashes")
@@ -2224,7 +2224,7 @@ server <- function(input, output, session) {
         " severe crashes per 100k residents"
       )
     })
-    msg <- paste0("Locality comparison (2016–2023, M4 deduplicated) — ", paste(parts, collapse = "; "), ".")
+    msg <- paste0("Locality comparison (2016–2023, deduplicated) — ", paste(parts, collapse = "; "), ".")
     render_a11y_box(msg, input$a11y_show_text)
   })
   
@@ -2270,7 +2270,13 @@ server <- function(input, output, session) {
   })
   
   # ----------------------------------------------------------------------------
-  # CH. 12 STORYTELLING ENGINE FOR PAGE 2 TIME SERIES
+  # MUTUALLY EXCLUSIVE SIGNAL ENGINE FOR PAGE 2 TIME SERIES
+  # Two mutually exclusive visual stories when comparing 2–3 localities:
+  #   (A) SUSTAINED RISK SHIFT: A locality surpasses the prior highest-burden
+  #       jurisdiction and remains highest for > 1/3 of shared months ->
+  #       mark & annotate that shift and bold ONLY that sustained section.
+  #   (B) ENDING HIGHEST BURDEN: No sustained shift (> 1/3) occurred ->
+  #       bold & annotate ONLY the locality finishing highest at period end.
   # ----------------------------------------------------------------------------
   p2_ts_story <- reactive({
     locs   <- p2_selected_locs()
@@ -2353,69 +2359,68 @@ server <- function(input, output, session) {
         arrange(desc(val), desc(mean_val))
     }
     
-    end_leader       <- end_rank$loc_chr[1]
-    end_leader_short <- end_rank$short_name[1]
-    end_leader_val   <- end_rank$val[1]
+    end_top_loc   <- end_rank$loc_chr[1]
+    end_top_short <- end_rank$short_name[1]
+    end_top_val   <- end_rank$val[1]
     
-    lead_changed     <- FALSE
-    n_swaps          <- 0L
-    alt_lead_months  <- 0L
+    # Detect sustained risk shifts (strictly > 1/3 of shared months after surpassing prior #1)
+    has_sig_shift    <- FALSE
+    n_crossings      <- 0L
     total_cmp_months <- 0L
-    alt_spans        <- tibble(xmin = as.Date(character()), xmax = as.Date(character()))
-    final_cross      <- tibble()
+    min_shift_months <- 2L
+    sig_shifts       <- tibble()
     
     if (n_locs > 1) {
-      month_leaders <- work_df %>%
+      month_top <- work_df %>%
         group_by(month_date) %>%
         filter(n() >= 2) %>%
         summarise(
           max_v   = max(val),
           n_tied  = sum(abs(val - max_v) < 1e-12),
-          leader  = ifelse(n_tied == 1L, loc_chr[which.max(val)], NA_character_),
+          top_loc = ifelse(n_tied == 1L, loc_chr[which.max(val)], NA_character_),
           .groups = "drop"
         ) %>%
         arrange(month_date)
       
-      total_cmp_months <- nrow(month_leaders)
-      strict_leads     <- month_leaders %>% filter(!is.na(leader))
+      total_cmp_months <- nrow(month_top)
+      min_shift_months <- max(2L, as.integer(floor(total_cmp_months / 3) + 1L))
       
-      if (nrow(strict_leads) >= 2) {
-        strict_leads <- strict_leads %>%
+      # Carry forward isolated ties so a single tied month does not split an unbroken span
+      run_base <- month_top %>%
+        mutate(top_eff = top_loc) %>%
+        tidyr::fill(top_eff, .direction = "down") %>%
+        filter(!is.na(top_eff))
+      
+      if (nrow(run_base) >= 1) {
+        run_tbl <- run_base %>%
           mutate(
-            prev_leader = lag(leader),
-            is_swap     = !is.na(prev_leader) & leader != prev_leader
-          )
-        n_swaps <- as.integer(sum(strict_leads$is_swap, na.rm = TRUE))
-      }
-      
-      unique_leaders <- unique(strict_leads$leader)
-      lead_changed   <- (length(unique_leaders) > 1L) && (n_swaps >= 1L)
-      
-      if (lead_changed) {
-        alt_tbl <- month_leaders %>%
-          mutate(
-            is_alt    = !is.na(leader) & leader != end_leader,
-            gap_break = is.na(lag(month_date)) | as.numeric(month_date - lag(month_date)) > 35,
-            run_id    = cumsum(gap_break | (is_alt != lag(is_alt, default = first(is_alt))))
-          )
-        
-        alt_lead_months <- as.integer(sum(alt_tbl$is_alt, na.rm = TRUE))
-        
-        alt_spans <- alt_tbl %>%
-          filter(is_alt) %>%
-          group_by(run_id) %>%
+            run_id = cumsum(top_eff != lag(top_eff, default = first(top_eff))) + 1L
+          ) %>%
+          group_by(run_id, top_loc = top_eff) %>%
           summarise(
-            xmin = pmax(min_d, min(month_date) - days(15)),
-            xmax = pmin(max_d, max(month_date) + days(15)),
-            .groups = "drop"
+            start_date = min(month_date),
+            end_date   = max(month_date),
+            n_months   = n(),
+            .groups    = "drop"
+          ) %>%
+          arrange(run_id) %>%
+          mutate(
+            prev_top     = lag(top_loc),
+            share_pct    = n_months / pmax(1, total_cmp_months),
+            is_sig_shift = (run_id > 1L) & (n_months > (total_cmp_months / 3)) & (n_months >= 2L)
           )
         
-        reclaim_rows <- strict_leads %>% filter(is_swap, leader == end_leader)
-        final_cross <- if (nrow(reclaim_rows) > 0) {
-          reclaim_rows %>% slice_tail(n = 1)
-        } else {
-          strict_leads %>% filter(is_swap) %>% slice_tail(n = 1)
-        }
+        n_crossings <- max(0L, as.integer(nrow(run_tbl) - 1L))
+        
+        sig_shifts <- run_tbl %>%
+          filter(is_sig_shift) %>%
+          left_join(
+            work_df %>% select(loc_chr, month_date, y_val = val),
+            by = c("top_loc" = "loc_chr", "start_date" = "month_date")
+          ) %>%
+          filter(!is.na(y_val))
+        
+        has_sig_shift <- nrow(sig_shifts) > 0
       }
     }
     
@@ -2425,7 +2430,7 @@ server <- function(input, output, session) {
     if (n_locs == 1) {
       r1 <- loc_stats %>% slice(1)
       headline <- paste0(
-        r1$loc_chr, " Peaks at ", fmt_val(r1$peak_val),
+        r1$loc_chr, " Peaked at ", fmt_val(r1$peak_val),
         " (", format(r1$peak_date, "%b %Y"), "), Ending at ",
         fmt_val(r1$end_val), " (", format(r1$end_date, "%b %Y"), ")"
       )
@@ -2433,40 +2438,46 @@ server <- function(input, output, session) {
         "Deduplicated monthly trajectory (", span_yr_txt,
         "). Solid line = monthly observed values; light band = simultaneous 95% confidence band (Bonferroni)."
       )
-    } else if (!lead_changed) {
+    } else if (has_sig_shift) {
+      # SIGNAL A: Sustained Risk Shift (> 1/3 of timeframe) — headline & visuals focus strictly on the shift
+      last_sh        <- sig_shifts %>% slice_tail(n = 1)
+      sh_mon_txt     <- format(last_sh$start_date[1], "%b %Y")
+      sh_top_short   <- short_loc(last_sh$top_loc[1])
+      sh_prev_short  <- short_loc(last_sh$prev_top[1])
+      sh_pct_txt     <- percent(last_sh$share_pct[1], accuracy = 1)
+      
       headline <- paste0(
-        end_leader, " Leads Throughout (", span_yr_txt, "), Ending Highest at ",
-        fmt_val(end_leader_val), " (", end_mon_txt, ")"
+        "Sustained Risk Shift: ", sh_top_short, " Surpassed ", sh_prev_short,
+        " in ", sh_mon_txt, ", Staying Highest for ", last_sh$n_months[1],
+        " Mos (", sh_pct_txt, " of Period)"
       )
       subtitle <- paste0(
-        "Focal solid crimson line = leader (", end_leader_short,
-        "); muted grey dashed/dotted lines = comparison localities. No lead changes occurred across ",
+        "Bold crimson dot and segment isolate the sustained highest-burden period (> 1/3 of ",
+        total_cmp_months, " shared months; >= ", min_shift_months,
+        " consecutive mos). All other months and comparison localities recede in muted grey."
+      )
+    } else if (n_crossings == 0L) {
+      # SIGNAL B (Unbroken): Ending Highest Burden
+      headline <- paste0(
+        end_top_loc, " Remained Highest Throughout (", span_yr_txt, "), Finishing at ",
+        fmt_val(end_top_val), " (", end_mon_txt, ")"
+      )
+      subtitle <- paste0(
+        "Bold crimson line and endpoint highlight the highest-burden locality (", end_top_short,
+        "); comparison localities recede in dashed/dotted grey across all ",
         total_cmp_months, " shared months."
       )
     } else {
-      cross_mon_txt  <- format(final_cross$month_date[1], "%b %Y")
-      prev_ldr_short <- short_loc(final_cross$prev_leader[1])
-      if (n_swaps == 1L && final_cross$leader[1] == end_leader) {
-        headline <- paste0(
-          end_leader_short, " Overtook ", prev_ldr_short, " in ", cross_mon_txt,
-          ", Leading at ", fmt_val(end_leader_val), " (", end_mon_txt, ")"
-        )
-      } else if (final_cross$leader[1] == end_leader) {
-        headline <- paste0(
-          "Lead Changed ", n_swaps, " Times; ", end_leader_short,
-          " Reclaimed Lead in ", cross_mon_txt, " (", fmt_val(end_leader_val), " in ", end_mon_txt, ")"
-        )
-      } else {
-        headline <- paste0(
-          "Lead Changed ", n_swaps, " Times; ", end_leader_short,
-          " Ends Highest at ", fmt_val(end_leader_val), " (", end_mon_txt, ")"
-        )
-      }
+      # SIGNAL B (No sustained shift > 1/3): Ending Highest Burden
+      headline <- paste0(
+        end_top_loc, " Finished Highest at ", fmt_val(end_top_val),
+        " (", end_mon_txt, "); No Sustained Risk Shift"
+      )
       subtitle <- paste0(
-        "Focal solid crimson line = ending leader (", end_leader_short,
-        "); muted grey dashed/dotted lines = comparison localities. Light-amber shading marks the ",
-        alt_lead_months, " of ", total_cmp_months,
-        " shared months where another locality held the lead (last shift: ", cross_mon_txt, ")."
+        "No crossover lasted more than 1/3 of the ", total_cmp_months,
+        " shared months (>= ", min_shift_months,
+        " mos). Bold crimson line and endpoint highlight the locality finishing highest (",
+        end_top_short, ")."
       )
     }
     
@@ -2480,16 +2491,16 @@ server <- function(input, output, session) {
       min_date         = min_d,
       max_date         = max_d,
       ref_end_date     = ref_end_date,
+      end_mon_txt      = end_mon_txt,
       loc_stats        = loc_stats,
-      end_leader       = end_leader,
-      end_leader_short = end_leader_short,
-      end_leader_val   = end_leader_val,
-      lead_changed     = lead_changed,
-      n_swaps          = n_swaps,
-      alt_lead_months  = alt_lead_months,
+      end_top_loc      = end_top_loc,
+      end_top_short    = end_top_short,
+      end_top_val      = end_top_val,
+      has_sig_shift    = has_sig_shift,
+      n_crossings      = n_crossings,
       total_cmp_months = total_cmp_months,
-      alt_spans        = alt_spans,
-      final_cross      = final_cross,
+      min_shift_months = min_shift_months,
+      sig_shifts       = sig_shifts,
       headline         = headline,
       subtitle         = subtitle
     )
@@ -2519,10 +2530,10 @@ server <- function(input, output, session) {
       "Light theme removes non-data ink and labels the series directly at its endpoint. The shaded band marks the Bonferroni simultaneous 95% confidence band."
     } else if (input$p2_ts_metric == "count") {
       "Raw crash counts are only plotted for a single locality at a time so differences in population size do not distort the comparison."
-    } else if (!is.null(st) && isTRUE(st$lead_changed)) {
-      "Every design choice directs attention without altering the data: the ending leader is highlighted in solid crimson, comparison localities recede in dashed/dotted grey with direct end-of-line labels (no legend needed), and light-amber bands mark months when the lead shifted."
+    } else if (!is.null(st) && isTRUE(st$has_sig_shift)) {
+      "Primary signal — Sustained Risk Shift: Because a locality surpassed the prior highest jurisdiction and remained highest for more than 1/3 of the observed timeframe, only that transition dot and sustained high-burden segment are bolded in crimson while all other periods recede in muted grey."
     } else {
-      "Every design choice directs attention without altering the data: the leading locality is highlighted in solid crimson while comparison localities appear in dashed/dotted grey with direct end-of-line labels (no legend needed)."
+      "Primary signal — Ending Highest Burden: Because no crossover lasted more than 1/3 of the observed timeframe, only the locality finishing highest at the end of the period is bolded and annotated in crimson while comparison localities appear in dashed/dotted grey."
     }
   })
   
@@ -2574,7 +2585,7 @@ server <- function(input, output, session) {
     date_brk  <- if (span_days <= 400) "2 months" else if (span_days <= 900) "6 months" else "1 year"
     date_lbl  <- if (span_days <= 900) "%b %Y" else "%Y"
     label_gap <- days(max(12L, as.integer(round(span_days * 0.018))))
-    right_pad <- days(max(45L, as.integer(round(span_days * 0.27))))
+    right_pad <- days(max(50L, as.integer(round(span_days * 0.30))))
     
     y_max_raw <- if (n_locs == 1) {
       switch(
@@ -2586,10 +2597,10 @@ server <- function(input, output, session) {
     } else {
       max(plot_df$y_val, na.rm = TRUE)
     }
-    y_upper <- ifelse(is.finite(y_max_raw) && y_max_raw > 0, y_max_raw * 1.12, 1)
-    if (input$p2_ts_metric == "rate") y_upper <- min(1.04, max(y_upper, max(plot_df$y_val, na.rm = TRUE) * 1.10))
+    y_upper <- ifelse(is.finite(y_max_raw) && y_max_raw > 0, y_max_raw * 1.15, 1)
+    if (input$p2_ts_metric == "rate") y_upper <- min(1.05, max(y_upper, max(plot_df$y_val, na.rm = TRUE) * 1.12))
     
-    ts_light_theme <- theme_ch12_light(base_size = base_sz, grid_axis = "y") +
+    ts_light_theme <- theme_exec_light(base_size = base_sz, grid_axis = "y") +
       theme(
         axis.text.y     = element_text(color = "#475569", face = "plain"),
         axis.title.x    = element_blank(),
@@ -2597,6 +2608,7 @@ server <- function(input, output, session) {
       )
     
     if (n_locs == 1) {
+      # Single locality: solid crimson trajectory, CI band, peak callout & direct endpoint label
       focal_col   <- exec_crimson
       band_low    <- switch(input$p2_ts_metric, "ratio" = plot_df$ratio_low,  "rate" = plot_df$rate_low,  "count" = plot_df$pois_low)
       band_high   <- switch(input$p2_ts_metric, "ratio" = plot_df$ratio_high, "rate" = plot_df$rate_high, "count" = plot_df$pois_high)
@@ -2618,7 +2630,7 @@ server <- function(input, output, session) {
       
       end_pt  <- plot_df %>% arrange(month_date) %>% slice_tail(n = 1) %>%
         mutate(
-          label_x = month_date + label_gap,
+          label_x      = month_date + label_gap,
           direct_label = paste0(st$short_loc(loc_chr), "\n", st$fmt_short(y_val))
         )
       peak_pt <- plot_df %>% slice_max(y_val, n = 1, with_ties = FALSE)
@@ -2629,9 +2641,9 @@ server <- function(input, output, session) {
       p <- ggplot(plot_df, aes(x = month_date, y = y_val)) +
         geom_ribbon(aes(ymin = ci_low, ymax = ci_high), fill = focal_col, alpha = 0.14, color = NA) +
         geom_line(color = focal_col, linewidth = ifelse(hi_con, 1.4, 1.05)) +
-        geom_point(aes(text = hover_txt), color = focal_col, size = ifelse(hi_con, 2.0, 1.4), alpha = 0.78) +
+        geom_point(aes(text = hover_txt), color = focal_col, size = ifelse(hi_con, 1.8, 1.2), alpha = 0.65) +
         geom_point(data = end_pt, aes(x = month_date, y = y_val), color = focal_col, size = 3.2, inherit.aes = FALSE) +
-        geom_point(data = peak_pt, aes(x = month_date, y = y_val), color = exec_navy, size = 3.2, inherit.aes = FALSE) +
+        geom_point(data = peak_pt, aes(x = month_date, y = y_val), color = exec_navy, size = 3.4, inherit.aes = FALSE) +
         geom_text(
           data = peak_pt,
           aes(
@@ -2648,32 +2660,43 @@ server <- function(input, output, session) {
           hjust = 0, size = ifelse(hi_con, 3.8, 3.3), fontface = "bold", color = focal_col,
           inherit.aes = FALSE
         )
-    } else {
-      other_locs  <- setdiff(locs, st$end_leader)
-      draw_levels <- c(rev(other_locs), st$end_leader)
+    } else if (isTRUE(st$has_sig_shift) && nrow(st$sig_shifts) > 0) {
+      # ------------------------------------------------------------------------
+      # SIGNAL A (MUTUALLY EXCLUSIVE): SUSTAINED RISK SHIFT (> 1/3 OF TIMEFRAME)
+      # All full series sit in muted grey; ONLY the overtaking locality's
+      # sustained high-burden segment is bolded in crimson with a bold dot +
+      # annotation marking the exact shift month.
+      # ------------------------------------------------------------------------
+      draw_levels <- locs
+      grey_cols   <- if (hi_con) c("#475569", "#64748B", "#7C8B9E") else c("#64748B", "#94A3B8", "#A0AEC0")
+      grey_types  <- c("solid", "dashed", "dotted")
       
-      grey_cols  <- if (hi_con) c("#475569", "#64748B") else c("#64748B", "#94A3B8")
-      grey_types <- c("dashed", "dotted")
-      
-      col_vals  <- setNames(c(rev(grey_cols[seq_along(other_locs)]), exec_crimson), draw_levels)
-      lt_vals   <- setNames(c(rev(grey_types[seq_along(other_locs)]), "solid"), draw_levels)
-      lw_vals   <- setNames(c(rep(ifelse(hi_con, 0.95, 0.72), length(other_locs)), ifelse(hi_con, 1.5, 1.2)), draw_levels)
-      pt_vals   <- setNames(c(rep(ifelse(hi_con, 1.4, 1.0), length(other_locs)), ifelse(hi_con, 2.0, 1.4)), draw_levels)
-      alp_vals  <- setNames(c(rep(ifelse(hi_con, 0.85, 0.72), length(other_locs)), 1.0), draw_levels)
+      col_vals <- setNames(grey_cols[seq_along(draw_levels)], draw_levels)
+      lt_vals  <- setNames(grey_types[seq_along(draw_levels)], draw_levels)
       
       plot_df <- plot_df %>%
         mutate(
           loc_draw = factor(loc_chr, levels = draw_levels),
-          is_lead  = loc_chr == st$end_leader,
           hover_txt = paste0(
-            "<b>", loc_chr, ifelse(is_lead, " (Ending Leader)", ""), " — ", format(month_date, "%b %Y"), "</b><br>",
+            "<b>", loc_chr, " — ", format(month_date, "%b %Y"), "</b><br>",
             y_lab, ": ", vapply(y_val, st$fmt_short, character(1)), "<br>",
             "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
           )
         )
       
+      # Extract strictly the bolded sustained-shift section(s)
+      bold_seg_df <- pmap_dfr(
+        st$sig_shifts %>% select(run_id, top_loc, start_date, end_date),
+        function(run_id, top_loc, start_date, end_date) {
+          plot_df %>%
+            filter(loc_chr == top_loc, month_date >= start_date, month_date <= end_date) %>%
+            mutate(seg_group = paste0(top_loc, "_run_", run_id))
+        }
+      )
+      
+      # Neutral direct end-of-line labels for identification (no competing ending highlight)
       end_pts <- plot_df %>%
-        group_by(loc_chr, loc_draw, is_lead) %>%
+        group_by(loc_chr, loc_draw) %>%
         arrange(month_date, .by_group = TRUE) %>%
         slice_tail(n = 1) %>%
         ungroup() %>%
@@ -2683,46 +2706,171 @@ server <- function(input, output, session) {
           direct_label = paste0(st$short_loc(loc_chr), " (", vapply(y_val, st$fmt_short, character(1)), ")")
         )
       
-      p <- ggplot()
-      
-      if (isTRUE(st$lead_changed) && nrow(st$alt_spans) > 0) {
-        p <- p +
-          geom_rect(
-            data = st$alt_spans,
-            aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = y_upper),
-            fill = "#FDE68A", alpha = 0.30, color = NA, inherit.aes = FALSE
+      mid_d <- st$min_date + days(as.integer(round(span_days / 2)))
+      sig_pts <- st$sig_shifts %>%
+        mutate(
+          top_short  = vapply(top_loc, st$short_loc, character(1)),
+          prev_short = vapply(prev_top, st$short_loc, character(1)),
+          c_hj       = ifelse(start_date > mid_d, 1L, 0L),
+          lbl_x      = if_else(c_hj == 1L, start_date - label_gap, start_date + label_gap),
+          lbl_y      = if_else(
+            y_val > y_upper * 0.74,
+            pmax(y_upper * 0.14, y_val - y_upper * 0.14),
+            pmin(y_upper * 0.94, y_val + y_upper * 0.13)
+          ),
+          sig_lbl    = paste0(
+            top_short, " surpassed ", prev_short, "\n(",
+            format(start_date, "%b %Y"), " · highest for ", n_months, " mos)"
+          ),
+          sig_hover  = paste0(
+            "<b>Sustained Risk Shift: ", top_loc, "</b><br>",
+            "Surpassed ", prev_top, " in ", format(start_date, "%b %Y"), "<br>",
+            "Held highest monthly burden for ", n_months, " consecutive months (",
+            percent(share_pct, accuracy = 0.1), " of timeframe)<br>",
+            y_lab, ": ", vapply(y_val, st$fmt_short, character(1))
           )
-      }
-      
-      if (isTRUE(st$lead_changed) && nrow(st$final_cross) > 0) {
-        cross_d <- st$final_cross$month_date[1]
-        mid_d   <- st$min_date + days(as.integer(round(span_days / 2)))
-        c_hj    <- ifelse(cross_d > mid_d, 1, 0)
-        c_x_txt <- if (c_hj == 1) cross_d - label_gap else cross_d + label_gap
-        c_verb  <- ifelse(st$n_swaps == 1L, "took lead", "reclaimed lead")
-        c_lbl   <- paste0(
-          st$short_loc(st$final_cross$leader[1]), " ", c_verb, "\n(",
-          format(cross_d, "%b %Y"), ")"
         )
-        
-        cross_seg_df <- tibble(x = cross_d, y0 = 0, y1 = y_upper * 0.96)
-        cross_txt_df <- tibble(x = c_x_txt, y = y_upper * 0.95, lbl = c_lbl)
-        
-        p <- p +
-          geom_segment(
-            data = cross_seg_df,
-            aes(x = x, xend = x, y = y0, yend = y1),
-            linetype = "dotted", color = exec_amber, linewidth = 0.75, inherit.aes = FALSE
-          ) +
-          geom_text(
-            data = cross_txt_df,
-            aes(x = x, y = y, label = lbl),
-            hjust = c_hj, vjust = 1, size = ifelse(hi_con, 3.3, 2.9),
-            fontface = "bold", color = exec_amber, inherit.aes = FALSE
-          )
+      
+      # If two qualifying shifts exist, ensure vertical separation between their callouts
+      if (nrow(sig_pts) == 2 && abs(sig_pts$lbl_y[2] - sig_pts$lbl_y[1]) < y_upper * 0.14) {
+        sig_pts$lbl_y[2] <- if (sig_pts$lbl_y[1] > y_upper * 0.5) {
+          max(y_upper * 0.14, sig_pts$lbl_y[1] - y_upper * 0.18)
+        } else {
+          min(y_upper * 0.94, sig_pts$lbl_y[1] + y_upper * 0.18)
+        }
       }
       
-      p <- p +
+      p <- ggplot() +
+        geom_line(
+          data = plot_df,
+          aes(x = month_date, y = y_val, color = loc_draw, linetype = loc_draw, group = loc_draw),
+          linewidth = ifelse(hi_con, 0.90, 0.72),
+          alpha     = ifelse(hi_con, 0.85, 0.72)
+        ) +
+        geom_point(
+          data = plot_df,
+          aes(x = month_date, y = y_val, color = loc_draw, text = hover_txt),
+          size  = ifelse(hi_con, 1.2, 0.9),
+          alpha = ifelse(hi_con, 0.50, 0.30)
+        ) +
+        # Bold crimson overlay strictly along the sustained high-burden segment
+        geom_line(
+          data = bold_seg_df,
+          aes(x = month_date, y = y_val, group = seg_group),
+          color     = exec_crimson,
+          linewidth = ifelse(hi_con, 2.0, 1.65),
+          inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = bold_seg_df,
+          aes(x = month_date, y = y_val, text = hover_txt),
+          color = exec_crimson,
+          size  = ifelse(hi_con, 1.8, 1.3),
+          alpha = 0.80,
+          inherit.aes = FALSE
+        ) +
+        # Subtle right-edge endpoint dots & neutral slate direct labels
+        geom_point(
+          data = end_pts,
+          aes(x = month_date, y = y_val, color = loc_draw),
+          size = 2.2,
+          inherit.aes = FALSE
+        ) +
+        geom_text(
+          data = end_pts,
+          aes(x = label_x, y = label_y, label = direct_label),
+          hjust = 0, size = ifelse(hi_con, 3.4, 3.0), fontface = "plain", color = "#475569",
+          inherit.aes = FALSE
+        ) +
+        # Bold transition marker (white halo + crimson dot) & shift annotation
+        geom_segment(
+          data = sig_pts,
+          aes(x = start_date, xend = start_date, y = y_val, yend = lbl_y),
+          color = exec_crimson, linewidth = 0.75, linetype = "dotted", inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = sig_pts,
+          aes(x = start_date, y = y_val),
+          color = "#FFFFFF", size = ifelse(hi_con, 7.0, 6.2), inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = sig_pts,
+          aes(x = start_date, y = y_val, text = sig_hover),
+          color = exec_crimson, size = ifelse(hi_con, 5.2, 4.6), inherit.aes = FALSE
+        ) +
+        scale_color_manual(values = col_vals) +
+        scale_linetype_manual(values = lt_vals)
+      
+      sig_left  <- sig_pts %>% filter(c_hj == 0L)
+      sig_right <- sig_pts %>% filter(c_hj == 1L)
+      if (nrow(sig_left) > 0) {
+        p <- p + geom_text(
+          data = sig_left,
+          aes(x = lbl_x, y = lbl_y, label = sig_lbl),
+          hjust = 0, size = ifelse(hi_con, 3.35, 3.0),
+          fontface = "bold", color = exec_crimson, inherit.aes = FALSE
+        )
+      }
+      if (nrow(sig_right) > 0) {
+        p <- p + geom_text(
+          data = sig_right,
+          aes(x = lbl_x, y = lbl_y, label = sig_lbl),
+          hjust = 1, size = ifelse(hi_con, 3.35, 3.0),
+          fontface = "bold", color = exec_crimson, inherit.aes = FALSE
+        )
+      }
+    } else {
+      # ------------------------------------------------------------------------
+      # SIGNAL B (MUTUALLY EXCLUSIVE): ENDING HIGHEST BURDEN (NO SHIFT > 1/3)
+      # No mid-series annotations; bold solid crimson line, bold endpoint dot,
+      # and direct endpoint callout highlight ONLY the locality finishing highest.
+      # ------------------------------------------------------------------------
+      other_locs  <- setdiff(locs, st$end_top_loc)
+      draw_levels <- c(rev(other_locs), st$end_top_loc)
+      
+      grey_cols  <- if (hi_con) c("#475569", "#64748B") else c("#64748B", "#94A3B8")
+      grey_types <- c("dashed", "dotted")
+      
+      col_vals <- setNames(c(rev(grey_cols[seq_along(other_locs)]), exec_crimson), draw_levels)
+      lt_vals  <- setNames(c(rev(grey_types[seq_along(other_locs)]), "solid"), draw_levels)
+      lw_vals  <- setNames(c(rep(ifelse(hi_con, 0.90, 0.72), length(other_locs)), ifelse(hi_con, 1.65, 1.35)), draw_levels)
+      pt_vals  <- setNames(c(rep(ifelse(hi_con, 1.1, 0.8), length(other_locs)), ifelse(hi_con, 1.6, 1.2)), draw_levels)
+      alp_vals <- setNames(c(rep(ifelse(hi_con, 0.85, 0.72), length(other_locs)), 1.0), draw_levels)
+      
+      plot_df <- plot_df %>%
+        mutate(
+          loc_draw = factor(loc_chr, levels = draw_levels),
+          is_top   = loc_chr == st$end_top_loc,
+          hover_txt = paste0(
+            "<b>", loc_chr, ifelse(is_top, " (Highest at Period End)", ""), " — ", format(month_date, "%b %Y"), "</b><br>",
+            y_lab, ": ", vapply(y_val, st$fmt_short, character(1)), "<br>",
+            "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
+          )
+        )
+      
+      end_pts <- plot_df %>%
+        group_by(loc_chr, loc_draw, is_top) %>%
+        arrange(month_date, .by_group = TRUE) %>%
+        slice_tail(n = 1) %>%
+        ungroup() %>%
+        mutate(
+          label_x      = month_date + label_gap,
+          label_y      = nudge_end_labels(y_val, 0, y_upper * 0.93, min_gap_frac = 0.12),
+          direct_label = ifelse(
+            is_top,
+            paste0(st$short_loc(loc_chr), " (", vapply(y_val, st$fmt_short, character(1)), ")\nHighest in ", st$end_mon_txt),
+            paste0(st$short_loc(loc_chr), " (", vapply(y_val, st$fmt_short, character(1)), ")")
+          ),
+          end_hover    = paste0(
+            "<b>Highest at Period End: ", loc_chr, "</b><br>",
+            "Final Month (", format(month_date, "%b %Y"), "): ", vapply(y_val, st$fmt_short, character(1)), "<br>",
+            "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
+          )
+        )
+      
+      top_end_pt <- end_pts %>% filter(is_top)
+      
+      p <- ggplot() +
         geom_line(
           data = plot_df,
           aes(
@@ -2735,26 +2883,40 @@ server <- function(input, output, session) {
           data = plot_df,
           aes(
             x = month_date, y = y_val,
-            color = loc_draw, size = loc_draw, alpha = loc_draw,
+            color = loc_draw, size = loc_draw,
             text = hover_txt
-          )
+          ),
+          alpha = ifelse(hi_con, 0.55, 0.35)
         ) +
         geom_point(
-          data = end_pts,
+          data = end_pts %>% filter(!is_top),
           aes(x = month_date, y = y_val, color = loc_draw),
-          size = ifelse(end_pts$is_lead, 3.3, 2.3),
+          size = 2.2,
+          inherit.aes = FALSE
+        ) +
+        # Bold endpoint dot (white halo + crimson dot) for the locality finishing highest
+        geom_point(
+          data = top_end_pt,
+          aes(x = month_date, y = y_val),
+          color = "#FFFFFF", size = ifelse(hi_con, 6.8, 6.0),
+          inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = top_end_pt,
+          aes(x = month_date, y = y_val, text = end_hover),
+          color = exec_crimson, size = ifelse(hi_con, 5.0, 4.4),
           inherit.aes = FALSE
         ) +
         geom_text(
-          data = end_pts %>% filter(!is_lead),
+          data = end_pts %>% filter(!is_top),
           aes(x = label_x, y = label_y, label = direct_label, color = loc_draw),
-          hjust = 0, size = ifelse(hi_con, 3.5, 3.1), fontface = "plain",
+          hjust = 0, size = ifelse(hi_con, 3.4, 3.0), fontface = "plain",
           inherit.aes = FALSE
         ) +
         geom_text(
-          data = end_pts %>% filter(is_lead),
+          data = top_end_pt,
           aes(x = label_x, y = label_y, label = direct_label),
-          hjust = 0, size = ifelse(hi_con, 3.8, 3.35), fontface = "bold", color = exec_crimson,
+          hjust = 0, size = ifelse(hi_con, 3.7, 3.25), fontface = "bold", color = exec_crimson,
           inherit.aes = FALSE
         ) +
         scale_color_manual(values = col_vals) +
@@ -2815,22 +2977,31 @@ server <- function(input, output, session) {
       )
     })
     
-    lead_note <- if (st$n_locs > 1 && isTRUE(st$lead_changed) && nrow(st$final_cross) > 0) {
-      paste0(
-        " The lead changed ", st$n_swaps, " time", ifelse(st$n_swaps == 1, "", "s"),
-        " over time (highlighted in light amber across ", st$alt_lead_months, " of ",
-        st$total_cmp_months, " shared months), with ",
-        st$final_cross$leader[1], " last taking the lead in ",
-        format(st$final_cross$month_date[1], "%B %Y"), "."
+    signal_note <- if (st$n_locs > 1 && isTRUE(st$has_sig_shift) && nrow(st$sig_shifts) > 0) {
+      sig_desc <- pmap_chr(
+        st$sig_shifts %>% select(top_loc, prev_top, start_date, n_months, share_pct),
+        function(top_loc, prev_top, start_date, n_months, share_pct) {
+          paste0(
+            top_loc, " surpassed ", prev_top, " in ", format(start_date, "%B %Y"),
+            " and held the highest monthly burden for ", n_months, " consecutive months (",
+            percent(share_pct, accuracy = 0.1), " of shared months)"
+          )
+        }
       )
+      paste0(" Sustained risk shift (> 1/3 of timeframe): ", paste(sig_desc, collapse = "; "), ".")
+    } else if (st$n_locs > 1 && st$n_crossings == 0L) {
+      paste0(" ", st$end_top_loc, " remained highest across all ", st$total_cmp_months, " shared months with no crossovers.")
     } else if (st$n_locs > 1) {
-      paste0(" ", st$end_leader, " remained in the lead across all ", st$total_cmp_months, " shared months with no crossovers.")
+      paste0(
+        " No crossover lasted more than 1/3 of the ", st$total_cmp_months,
+        " shared months; ", st$end_top_loc, " finished highest at period end."
+      )
     } else {
       ""
     }
     
     msg <- paste0(
-      "Finding: ", st$headline, ".", lead_note, " Details: ",
+      "Finding: ", st$headline, ".", signal_note, " Details: ",
       paste(parts, collapse = "; "), "."
     )
     render_a11y_box(msg, input$a11y_show_text)
@@ -2920,7 +3091,7 @@ server <- function(input, output, session) {
       arrange(desc(y_val), desc(severe_accidents), Weather_Group)
   })
   
-  # Ch. 12 Dynamic Finding Title & Subtitle for Page 2 Weather Bar Chart
+  # Dynamic Finding Title & Subtitle for Page 2 Weather Bar Chart
   output$p2_weather_title <- renderText({
     df <- p2_weather_plot_df()
     if (nrow(df) == 0) {
@@ -2935,10 +3106,10 @@ server <- function(input, output, session) {
     }
     
     if (length(p2_selected_locs()) == 1) {
-      paste0(top_r$Weather_Group, " Leads ", top_r$loc_chr, " at ", top_fmt)
+      paste0(top_r$Weather_Group, " Ranks Highest in ", top_r$loc_chr, " at ", top_fmt)
     } else {
       short_l <- str_remove(top_r$loc_chr, " (County|city)$")
-      paste0(top_r$Weather_Group, " in ", short_l, " Leads Weather Risk at ", top_fmt)
+      paste0(top_r$Weather_Group, " in ", short_l, " Carries Highest Weather Risk at ", top_fmt)
     }
   })
   
@@ -2954,13 +3125,13 @@ server <- function(input, output, session) {
       )
     } else {
       paste0(
-        "Side-by-side comparison across 5 Core Weather Categories (2016–2023). Crimson highlights leading locality (",
+        "Side-by-side comparison across 5 Core Weather Categories (2016–2023). Crimson highlights highest-risk locality (",
         short_l, "); comparison localities appear in muted grey."
       )
     }
   })
   
-  # Ch. 12 Explanatory Weather Bar Chart: Focal Crimson Subject vs. Muted Grey Peers + Direct Labels Always On
+  # Explanatory Weather Bar Chart: Focal Crimson Subject vs. Muted Grey Peers + Direct Labels Always On
   output$p2_weather_plot <- renderPlotly({
     locs   <- p2_selected_locs()
     n_locs <- length(locs)
@@ -2986,7 +3157,7 @@ server <- function(input, output, session) {
     max_y <- max(df$y_val, na.rm = TRUE)
     if (!is.finite(max_y) || max_y <= 0) max_y <- 1
     
-    # Order weather categories by highest value so the winning category always sits at the top
+    # Order weather categories by highest value so the highest-risk category always sits at the top
     cat_order <- df %>%
       group_by(Weather_Group) %>%
       summarise(ord_val = max(y_val, na.rm = TRUE), .groups = "drop") %>%
@@ -3037,18 +3208,18 @@ server <- function(input, output, session) {
         scale_fill_manual(values = c("TRUE" = exec_crimson, "FALSE" = peer_col))
     } else {
       # Focal highlight: locality achieving the peak bar in crimson; peers in distinct muted greys
-      lead_loc   <- df$loc_chr[1]
-      other_locs <- setdiff(locs, lead_loc)
-      loc_levels <- c(lead_loc, other_locs)
+      top_loc    <- df$loc_chr[1]
+      other_locs <- setdiff(locs, top_loc)
+      loc_levels <- c(top_loc, other_locs)
       grey_fills <- if (hi_con) c("#64748B", "#94A3B8") else c("#94A3B8", "#CBD5E1")
       col_vals   <- setNames(c(exec_crimson, grey_fills[seq_along(other_locs)]), loc_levels)
       
       df <- df %>%
         mutate(
-          loc_f = factor(loc_chr, levels = loc_levels),
-          is_lead_loc = loc_chr == lead_loc,
-          hover_txt = paste0(
-            "<b>", loc_chr, ifelse(is_lead_loc, " (Leading Locality)", ""), " — ", Weather_Group, "</b><br>",
+          loc_f      = factor(loc_chr, levels = loc_levels),
+          is_top_loc = loc_chr == top_loc,
+          hover_txt  = paste0(
+            "<b>", loc_chr, ifelse(is_top_loc, " (Highest-Risk Locality)", ""), " — ", Weather_Group, "</b><br>",
             "Qualifying Months: ", qualifying_months, "<br>",
             "Severe Crash Share: ", percent(severe_rate, accuracy = 0.1), "<br>",
             "Severe Crashes per 100k: ", round(severe_ratio, 2), "<br>",
@@ -3076,7 +3247,7 @@ server <- function(input, output, session) {
     p <- p +
       coord_flip() +
       labs(x = NULL, y = y_lab, fill = NULL) +
-      theme_ch12_light(base_size = base_sz, grid_axis = "x")
+      theme_exec_light(base_size = base_sz, grid_axis = "x")
     
     if (n_locs == 1) {
       p <- p + theme(legend.position = "none")
@@ -3130,7 +3301,7 @@ server <- function(input, output, session) {
       } else {
         paste0(round(top_w$severe_ratio, 1), " severe per 100k")
       }
-      paste0(loc, " is led by ", top_w$Weather_Group, " (", val_txt, ")")
+      paste0(loc, " is highest under ", top_w$Weather_Group, " (", val_txt, ")")
     })
     
     top_all <- df %>% slice(1)
@@ -3195,7 +3366,7 @@ server <- function(input, output, session) {
       arrange(desc(Mean_Est), Group)
   })
   
-  # Ch. 12 Dynamic Finding Headline & Subtitle for Page 2 Weather CI Panel
+  # Dynamic Finding Headline & Subtitle for Page 2 Weather CI Panel
   output$p2_ci_header <- renderText({
     df <- p2_ci_data()
     if (nrow(df) == 0) {
@@ -3223,19 +3394,19 @@ server <- function(input, output, session) {
     m_val   <- df$m_comparisons[1]
     c_lvl   <- percent(df$conf_level[1], accuracy = 0.01)
     short_l <- str_remove(as.character(df$census_name[1]), " (County|city)$")
-    lead_phrase <- if (length(p2_selected_locs()) == 1) {
+    top_phrase <- if (length(p2_selected_locs()) == 1) {
       paste0("Crimson highlights #1 weather category (", df$Group[1], "); other categories in muted slate.")
     } else {
-      paste0("Crimson highlights leading locality (", short_l, "); comparison rows in muted slate (no legend needed — each row is directly labeled).")
+      paste0("Crimson highlights highest-burden locality (", short_l, "); comparison rows in muted slate (no legend needed — each row is directly labeled).")
     }
     paste0(
-      lead_phrase,
+      top_phrase,
       " [Time-Adjusted Bonferroni Simultaneous 95% CI: m = ", m_val,
       " comparisons, ", c_lvl, " individual interval level.]"
     )
   })
   
-  # Ch. 12 Explanatory Weather CI Plot: Focal Crimson Leader vs. Muted Slate Peers, Direct Row Labels (No Legend)
+  # Explanatory Weather CI Plot: Focal Crimson Subject vs. Muted Slate Peers, Direct Row Labels (No Legend)
   output$p2_ci_plot <- renderPlotly({
     df      <- p2_ci_data()
     locs    <- p2_selected_locs()
@@ -3264,8 +3435,8 @@ server <- function(input, output, session) {
       arrange(ord_val) %>%
       pull(Group)
     
-    lead_loc <- as.character(df$census_name[1])
-    lead_grp <- as.character(df$Group[1])
+    top_loc <- as.character(df$census_name[1])
+    top_grp <- as.character(df$Group[1])
     
     df <- df %>%
       mutate(
@@ -3273,7 +3444,7 @@ server <- function(input, output, session) {
         short_name = str_remove(loc_chr, " (County|city)$"),
         cat_rank   = match(Group, cat_order),
         loc_rank   = match(loc_chr, locs),
-        is_focal   = if (n_locs == 1) (Group == lead_grp) else (loc_chr == lead_loc)
+        is_focal   = if (n_locs == 1) (Group == top_grp) else (loc_chr == top_loc)
       ) %>%
       arrange(cat_rank, desc(loc_rank)) %>%
       mutate(
@@ -3325,9 +3496,9 @@ server <- function(input, output, session) {
           color = exec_crimson, shape = 18, size = pt_size + 0.5
         )
     } else {
-      other_locs <- setdiff(locs, lead_loc)
+      other_locs <- setdiff(locs, top_loc)
       grey_cols  <- if (hi_con) c("#475569", "#64748B") else c("#64748B", "#94A3B8")
-      col_vals   <- setNames(c(exec_crimson, grey_cols[seq_along(other_locs)]), c(lead_loc, other_locs))
+      col_vals   <- setNames(c(exec_crimson, grey_cols[seq_along(other_locs)]), c(top_loc, other_locs))
       
       p <- p +
         geom_segment(
@@ -3361,7 +3532,7 @@ server <- function(input, output, session) {
         expand = expansion(add = 0.6)
       ) +
       labs(x = x_lab, y = NULL, color = NULL, shape = NULL) +
-      theme_ch12_light(base_size = base_sz, grid_axis = "x") +
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
       theme(legend.position = "none")
     
     if (is_pct) {
@@ -3381,7 +3552,7 @@ server <- function(input, output, session) {
       )
   })
   
-  # Hybrid Page 2 CI Summary (plain-language CI teaching + time-adjustment explanation)
+  # Hybrid Page 2 CI Summary (plain-language CI explanation + time-adjustment note)
   output$p2_ci_sr_summary <- renderUI({
     df <- p2_ci_data()
     if (nrow(df) == 0) return(NULL)
@@ -3539,11 +3710,11 @@ server <- function(input, output, session) {
       !is.na(raw_weather$Weather_Category) &
         raw_weather$Weather_Category == raw_weather$Expected_Category
     )
-    m4_dedup_ok <- nrow(loc_df) > 0 &&
-      deduplicate_m4_records(
+    dedup_ok <- nrow(loc_df) > 0 &&
+      deduplicate_records(
         loc_df,
-        time_thresh_sec = m4_time_window_sec,
-        dist_thresh_m   = m4_dist_thresh_m
+        time_thresh_sec = dedup_time_window_sec,
+        dist_thresh_m   = dedup_dist_thresh_m
       )$n_removed == 0L
     
     tibble(
@@ -3555,7 +3726,7 @@ server <- function(input, output, session) {
         "Newey-West HAC monthly standard errors are finite and non-negative",
         "Weather severe + non-severe counts equal total",
         "Weather descriptions match assigned categories",
-        "Zero M4 near-duplicates remain in selected localities (<=2 min, <=100 m)"
+        "Zero near-duplicates remain in selected localities (<=2 min, <=100 m)"
       ),
       Status = c(
         check_status(poisson_ok, nrow(ts) > 0),
@@ -3565,7 +3736,7 @@ server <- function(input, output, session) {
         check_status(nw_se_ok, nrow(ci) > 0),
         check_status(weather_counts_ok, nrow(weather) > 0),
         check_status(grouping_ok, nrow(raw_weather) > 0),
-        check_status(m4_dedup_ok, nrow(loc_df) > 0)
+        check_status(dedup_ok, nrow(loc_df) > 0)
       )
     )
   })
@@ -3668,8 +3839,8 @@ server <- function(input, output, session) {
     export_settings <- tibble(
       Setting = c(
         "Selected Localities (Max 3)",
-        "M4 Near-Duplicate Filter",
-        "Statewide Rows Removed by M4 Filter",
+        "Space-Time Near-Duplicate Filter",
+        "Statewide Rows Removed by Deduplication Filter",
         "Weather Grouping",
         "Time-Series Metric",
         "Weather Metric",
@@ -3681,7 +3852,7 @@ server <- function(input, output, session) {
       Value = c(
         paste(p2_selected_locs(), collapse = ", "),
         "<= 2 minutes (120 s) AND <= 100 m Haversine (earliest kept; exact-second ties keep highest Severity)",
-        paste0(comma(n_m4_dups_removed), " of ", comma(n_before_m4_dedup), " (", sprintf("%.2f%%", pct_m4_dups_removed), ")"),
+        paste0(comma(n_dups_removed), " of ", comma(n_before_dedup), " (", sprintf("%.2f%%", pct_dups_removed), ")"),
         "Weather_Category (5 Core Weather Categories)",
         input$p2_ts_metric,
         input$p2_weather_metric,
@@ -3694,7 +3865,7 @@ server <- function(input, output, session) {
     
     list(
       Page_Status             = audit_checks,
-      M4_Deduplication_Audit  = m4_dedup_audit_tbl,
+      Deduplication_Audit     = dedup_audit_tbl,
       Monthly_Weather_CIs     = monthly_weather_ci,
       Time_Series_CIs         = monthly_time_series_ci,
       Weather_Binomial_CIs    = weather_binomial_ci,
@@ -3873,7 +4044,7 @@ server <- function(input, output, session) {
       )
   })
   
-  # Ch. 12 Dynamic Finding Headline for Page 3 Map
+  # Dynamic Finding Headline for Page 3 Map
   output$p3_map_title <- renderText({
     if (input$p3_county == "ALL_VA") {
       df <- p3_statewide_county_rates() %>% filter(qualifies_rate)
@@ -3882,7 +4053,7 @@ server <- function(input, output, session) {
       }
       c1 <- df %>% slice(1)
       paste0(
-        c1$census_name, " Leads Virginia's Severe Crash Share at ",
+        c1$census_name, " Records Virginia's Highest Severe Crash Share at ",
         percent(c1$severe_rate, accuracy = 0.1), " (Click Any Locality to Zoom In)"
       )
     } else {
@@ -3892,8 +4063,8 @@ server <- function(input, output, session) {
       }
       z1 <- z %>% slice(1)
       paste0(
-        z1$Street, " Leads ", input$p3_county, " Corridors with ",
-        comma(z1$severe_accidents), " Severe Crashes (", percent(z1$severe_rate, accuracy = 0.1), " Share)"
+        z1$Street, " Records the Most Severe Crashes in ", input$p3_county, " (",
+        comma(z1$severe_accidents), " Severe | ", percent(z1$severe_rate, accuracy = 0.1), " Share)"
       )
     }
   })
@@ -3904,7 +4075,7 @@ server <- function(input, output, session) {
     } else {
       paste0(
         "Showing the Top 30 localized (~1 km) street zones in ", input$p3_county,
-        " (M4 deduplicated). Circle color = Severe Crash Count; Circle size = Total Crashes in zone. Click 'Zoom Out to Full Virginia Map' to return."
+        " (deduplicated). Circle color = Severe Crash Count; Circle size = Total Crashes in zone. Click 'Zoom Out to Full Virginia Map' to return."
       )
     }
   })
@@ -4084,7 +4255,7 @@ server <- function(input, output, session) {
       c1 <- df %>% slice(1)
       c2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
       msg <- paste0(
-        "Statewide Virginia Severe Crash Share Map (M4 deduplicated; localities with at least 20 crashes). ",
+        "Statewide Virginia Severe Crash Share Map (deduplicated; localities with at least 20 crashes). ",
         "Highest severe crash share is in ", c1$census_name, " at ", percent(c1$severe_rate, 0.1),
         " (", comma(c1$severe_accidents), " severe out of ", comma(c1$total_accidents), " total crashes). ",
         if (!is.null(c2)) paste0("Second highest is ", c2$census_name, " at ", percent(c2$severe_rate, 0.1), ".") else ""
@@ -4096,7 +4267,7 @@ server <- function(input, output, session) {
       z1 <- df %>% slice(1)
       z2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
       msg <- paste0(
-        "Corridor hotspot summary for ", input$p3_county, " (M4 deduplicated). ",
+        "Corridor hotspot summary for ", input$p3_county, " (deduplicated). ",
         "Top priority street zone is ", z1$Street_Zone, " with ",
         comma(z1$severe_accidents), " severe crashes out of ", comma(z1$total_accidents),
         " total crashes (", percent(z1$severe_rate, 0.1), " severe share). ",
@@ -4123,7 +4294,7 @@ server <- function(input, output, session) {
         rownames = FALSE,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: bold; color: #0F2042;",
-          "Statewide Locality Severe Crash Share Table (M4 Deduplicated, with Simultaneous 95% CIs)"
+          "Statewide Locality Severe Crash Share Table (Deduplicated, with Simultaneous 95% CIs)"
         ),
         colnames = c(
           "Locality", "Total Crashes", "Severe Crashes",
@@ -4148,7 +4319,7 @@ server <- function(input, output, session) {
         rownames = FALSE,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: bold; color: #0F2042;",
-          paste0("Priority Street Corridor Table for ", input$p3_county, " (M4 Deduplicated, with Simultaneous 95% CIs)")
+          paste0("Priority Street Corridor Table for ", input$p3_county, " (Deduplicated, with Simultaneous 95% CIs)")
         ),
         colnames = c(
           "Street & Localized Zone (~1 km)", "Severe Crashes", "Total Crashes",
