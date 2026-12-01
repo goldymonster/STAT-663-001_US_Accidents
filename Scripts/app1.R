@@ -1,7 +1,7 @@
 # ==============================================================================
 # VIRGINIA TRAFFIC SAFETY EXECUTIVE DASHBOARD (ACCESSIBLE & WCAG-ENHANCED)
 # Office of the Governor | Highway Safety & Infrastructure Analytics
-# Authors: Matthew Goldenberg & Maria Wood (STAT 663)
+# Authors: Matthew Goldenberg & Maria Wood
 # ==============================================================================
 # Required packages:
 # install.packages(c("shiny", "bslib", "tidyverse", "lubridate", "plotly",
@@ -23,7 +23,7 @@ library(writexl)
 options(tigris_use_cache = TRUE)
 
 # ==============================================================================
-# 1. REPRODUCIBLE DATA LOADING, PREPROCESSING & M4 NEAR-DUPLICATE REMOVAL
+# 1. REPRODUCIBLE DATA LOADING, PREPROCESSING & NEAR-DUPLICATE REMOVAL
 # ==============================================================================
 data_paths <- c(
   "../Data/Virginia_Accidents_With_Pop.csv",
@@ -56,11 +56,11 @@ classify_weather_simple <- function(w) {
   )
 }
 
-# M4 Standard Space-Time Near-Duplicate Filter (<= 2 minutes, <= 100 meters)
+# Space-Time Near-Duplicate Filter (<= 2 minutes, <= 100 meters)
 # Retains the earliest record in each 2-minute / 100-meter cluster (breaking
 # exact-second ties by highest Severity first) and guarantees zero remaining
-# kept pairs violate the M4 space-time independence threshold.
-deduplicate_m4_records <- function(df, time_thresh_sec = 120, dist_thresh_m = 100) {
+# kept pairs violate the space-time independence threshold.
+deduplicate_records <- function(df, time_thresh_sec = 120, dist_thresh_m = 100) {
   has_id <- "ID" %in% names(df)
   df_ord <- if (has_id) {
     df %>% arrange(Start_Time, desc(Severity), End_Time, ID)
@@ -137,30 +137,30 @@ acc_clean <- acc_raw %>%
   ) %>%
   filter(!is.na(census_name), !is.na(Severity), !is.na(Year), !is.na(Start_Time))
 
-# Execute M4 near-duplicate removal once at app startup
-m4_time_window_sec <- 120
-m4_dist_thresh_m   <- 100
-m4_dedup_res       <- deduplicate_m4_records(
+# Execute space-time near-duplicate removal once at app startup
+dedup_time_window_sec <- 120
+dedup_dist_thresh_m   <- 100
+dedup_res             <- deduplicate_records(
   acc_clean,
-  time_thresh_sec = m4_time_window_sec,
-  dist_thresh_m   = m4_dist_thresh_m
+  time_thresh_sec = dedup_time_window_sec,
+  dist_thresh_m   = dedup_dist_thresh_m
 )
 
-acc                 <- m4_dedup_res$data
-n_before_m4_dedup   <- nrow(acc_clean)
-n_m4_dups_removed   <- m4_dedup_res$n_removed
-n_after_m4_dedup    <- nrow(acc)
-pct_m4_dups_removed <- ifelse(n_before_m4_dedup > 0, (n_m4_dups_removed / n_before_m4_dedup) * 100, 0)
+acc              <- dedup_res$data
+n_before_dedup   <- nrow(acc_clean)
+n_dups_removed   <- dedup_res$n_removed
+n_after_dedup    <- nrow(acc)
+pct_dups_removed <- ifelse(n_before_dedup > 0, (n_dups_removed / n_before_dedup) * 100, 0)
 
-# Startup integrity assertion for M4 deduplication
+# Startup integrity assertion for deduplication
 stopifnot(
-  n_after_m4_dedup > 0,
-  n_after_m4_dedup + n_m4_dups_removed == n_before_m4_dedup
+  n_after_dedup > 0,
+  n_after_dedup + n_dups_removed == n_before_dedup
 )
 
-m4_dedup_audit_tbl <- tibble(
+dedup_audit_tbl <- tibble(
   Metric = c(
-    "M4 Deduplication Rule",
+    "Space-Time Deduplication Rule",
     "Tie-Breaking Rule (Identical Timestamp)",
     "Valid Virginia Records Before Deduplication",
     "Near-Duplicate API Records Removed (<=2 min, <=100 m)",
@@ -170,26 +170,26 @@ m4_dedup_audit_tbl <- tibble(
   Value = c(
     "Remove subsequent records within <= 2 minutes (120 s) AND <= 100 m (Haversine) of a retained record",
     "Retain earliest record; break exact-second ties by highest Severity first",
-    comma(n_before_m4_dedup),
-    comma(n_m4_dups_removed),
-    paste0(sprintf("%.2f", pct_m4_dups_removed), "%"),
-    comma(n_after_m4_dedup)
+    comma(n_before_dedup),
+    comma(n_dups_removed),
+    paste0(sprintf("%.2f", pct_dups_removed), "%"),
+    comma(n_after_dedup)
   )
 )
 
-m4_dedup_note <- paste0(
-  "M4 Deduplication Active (<=2 min, <=100 m): ",
-  comma(n_m4_dups_removed), " near-duplicate API alerts (",
-  sprintf("%.1f%%", pct_m4_dups_removed), ") removed; ",
-  comma(n_after_m4_dedup), " distinct incidents analyzed."
+dedup_note <- paste0(
+  "Space-Time Deduplication Active (<=2 min, <=100 m): ",
+  comma(n_dups_removed), " near-duplicate API alerts (",
+  sprintf("%.1f%%", pct_dups_removed), ") removed; ",
+  comma(n_after_dedup), " distinct incidents analyzed."
 )
 
-rm(acc_clean, m4_dedup_res)
+rm(acc_clean, dedup_res)
 
 min_acc_date <- min(acc$Accident_Date, na.rm = TRUE)
 max_acc_date <- max(acc$Accident_Date, na.rm = TRUE)
 
-# Pre-compute static county population & statewide accident summary (from M4-deduplicated data)
+# Pre-compute static county population & statewide accident summary (from deduplicated data)
 county_pop_ranks <- acc %>%
   group_by(GEOID, census_name) %>%
   summarise(
@@ -413,6 +413,60 @@ compute_simple_ci <- function(df, group_col, value_col, pop_col = NULL,
     )
 }
 
+# ==============================================================================
+# VISUAL DESIGN HELPERS (LOW NON-DATA INK & CLEAN DIRECT LABELS)
+# ==============================================================================
+# Clean white light theme erasing non-data ink across all bar, line, and CI charts
+theme_exec_light <- function(base_size = 11.5, grid_axis = c("y", "x", "none")) {
+  grid_axis <- match.arg(grid_axis)
+  theme_minimal(base_size = base_size) +
+    theme(
+      panel.background   = element_rect(fill = "#FFFFFF", color = NA),
+      plot.background    = element_rect(fill = "#FFFFFF", color = NA),
+      panel.grid.minor   = element_blank(),
+      panel.grid.major.x = if (grid_axis == "x") element_line(color = "#EEF2F6", linewidth = 0.45) else element_blank(),
+      panel.grid.major.y = if (grid_axis == "y") element_line(color = "#EEF2F6", linewidth = 0.45) else element_blank(),
+      axis.line.x        = if (grid_axis == "y") element_line(color = "#CBD5E1", linewidth = 0.55) else element_blank(),
+      axis.line.y        = if (grid_axis == "x") element_line(color = "#CBD5E1", linewidth = 0.55) else element_blank(),
+      axis.ticks         = element_blank(),
+      axis.text.x        = element_text(color = "#475569"),
+      axis.text.y        = element_text(color = "#1E293B", face = "bold"),
+      axis.title         = element_text(color = "#1E293B", face = "bold")
+    )
+}
+
+# Prevent percentage axes from showing >100% ticks when right-side padding holds direct bar labels
+pct_axis_breaks <- function(lims) {
+  hi <- min(1, max(lims, 0.1, na.rm = TRUE))
+  b  <- scales::breaks_extended(n = 5)(c(0, hi))
+  b[b >= 0 & b <= 1]
+}
+
+# Direct-Label Collision Avoidance (nudges ONLY label text y-positions, never data)
+nudge_end_labels <- function(y_vals, y_min, y_max, min_gap_frac = 0.085) {
+  k <- length(y_vals)
+  if (k <= 1L) return(y_vals)
+  span    <- max(y_max - y_min, 1e-6)
+  min_gap <- span * min_gap_frac
+  ord     <- order(y_vals)
+  y_adj   <- y_vals[ord]
+  for (idx in 2:k) {
+    if ((y_adj[idx] - y_adj[idx - 1L]) < min_gap) {
+      y_adj[idx] <- y_adj[idx - 1L] + min_gap
+    }
+  }
+  overflow <- y_adj[k] - (y_max * 1.04)
+  if (overflow > 0) {
+    y_adj <- y_adj - overflow
+    if (y_adj[1] < y_min) {
+      y_adj <- seq(y_min, max(y_max * 1.04, y_min + min_gap * (k - 1L)), length.out = k)
+    }
+  }
+  out <- numeric(k)
+  out[ord] <- y_adj
+  out
+}
+
 # Helper to wrap dynamic screen-reader / plain-language summaries
 render_a11y_box <- function(text_content, show_visible = TRUE) {
   div_class <- if (isTRUE(show_visible)) {
@@ -435,9 +489,10 @@ exec_crimson <- "#9E1B32"
 exec_teal    <- "#0072B2"
 exec_amber   <- "#D55E00"
 exec_slate   <- "#4A5568"
+muted_bar    <- "#CBD5E1"
+muted_slate  <- "#64748B"
 
-# Colorblind-safe 3-locality palette & redundant shapes for Page 2 comparisons
-p2_compare_colors <- c(exec_navy, exec_amber, exec_teal)
+# Redundant marker shapes for Page 2 multi-locality CI plots
 p2_compare_shapes <- c(16, 17, 15)
 
 # ==============================================================================
@@ -493,7 +548,7 @@ ui <- page_navbar(
         ),
         checkboxInput(
           "a11y_high_contrast",
-          "High-Contrast / Large-Print & Direct Value Labels on Charts",
+          "High-Contrast / Large-Print Mode on Charts",
           value = FALSE,
           width = "auto"
         )
@@ -521,7 +576,7 @@ ui <- page_navbar(
       bs_icon("funnel-fill", class = "text-primary"),
       " ",
       tags$strong("Data Hygiene & Independence Filter: "),
-      m4_dedup_note
+      dedup_note
     )
   ),
   
@@ -579,7 +634,7 @@ ui <- page_navbar(
           class = "text-muted",
           bs_icon("compass"),
           tags$strong(" How to Read This Page: "),
-          "Near-duplicate API alerts logged within 2 minutes and 100 meters of a prior record are removed before analysis. First, compare your chosen locality group against Virginia statewide benchmarks in the banner above. Next, see which localities and weather conditions drive severe crashes. Finally, expand the Confidence Interval panel to inspect each locality's monthly average and time-adjusted likely range."
+          "Near-duplicate API alerts logged within 2 minutes and 100 meters of a prior record are removed before analysis. First, compare your chosen locality group against Virginia statewide benchmarks in the banner above. Next, the highlighted top bar on each chart isolates the highest-burden locality and weather driver with direct value labels. Finally, expand the Confidence Interval panel to inspect each locality's monthly average and time-adjusted likely range."
         )
       ),
       
@@ -638,7 +693,7 @@ ui <- page_navbar(
           ),
           card_footer(
             class = "text-muted small",
-            "Shows deduplicated crash burden across your selected localities and time period (near-duplicate API alerts within 2 min and 100 m removed). Switch Filter #3 on the left to weigh raw volume against per-resident impact."
+            "Highest-burden locality is highlighted in dark navy while comparison localities recede in light grey with direct end-of-bar labels (deduplicated within 2 min and 100 m). Switch Filter #3 on the left to weigh raw volume against per-resident impact."
           )
         ),
         card(
@@ -658,12 +713,12 @@ ui <- page_navbar(
           card_footer(
             class = "text-muted small",
             tags$strong("Why this chart stays fixed across Filter #3: "),
-            "It updates with your locality group and time period, but always shows the share of crashes that turn severe. Because clear and cloudy days make up most of the year, switching to raw crash counts would just reflect everyday Virginia weather instead of highlighting which conditions are most dangerous on the road."
+            "Highest-risk weather condition is highlighted in teal with direct percentage labels. Because clear and cloudy days make up most of the year, switching to raw crash counts would just reflect everyday Virginia weather instead of highlighting which conditions are most dangerous on the road."
           )
         )
       ),
       
-      # Page 1 Confidence Interval Show/Hide Section (hybrid storytelling + statistical rigor)
+      # Page 1 Confidence Interval Show/Hide Section
       card(
         full_screen = TRUE,
         
@@ -705,7 +760,7 @@ ui <- page_navbar(
             
             tags$div(
               class = "text-muted small mt-2",
-              "How to read this chart (not a boxplot): The red diamond marks the Point Estimate (monthly average or overall severe crash share), and the blue horizontal bar shows the Likely Range — a Simultaneous 95% Confidence Interval adjusted for multiple comparisons (Bonferroni) on deduplicated records (<=2 min, <=100 m near-duplicates removed). For monthly averages, ranges are also time-adjusted to account for consecutive months following multi-month traffic patterns rather than resetting independently each month. Multi-year averages (2016–2023) span shifting traffic and reporting levels; filter to a single year to inspect a steadier period."
+              "How to read this chart (not a boxplot): The highest-estimate group is highlighted in crimson while comparison groups appear in muted slate, paired with exact figures in the adjacent table. Each diamond marks the Point Estimate and each horizontal bar shows the Simultaneous 95% Confidence Interval (Bonferroni-adjusted on deduplicated records). Monthly averages are also time-adjusted for month-to-month correlation; multi-year averages (2016–2023) span shifting traffic and reporting levels."
             )
           )
         )
@@ -758,7 +813,7 @@ ui <- page_navbar(
         tags$small(
           class = "text-muted",
           bs_icon("check-circle"),
-          " Comparison Tip: Select up to 3 localities to compare their deduplicated monthly crash trends and weather risks head-to-head. Raw crash counts are only displayed for 1 locality at a time so larger and smaller communities are always compared fairly. Weather reports are grouped into 5 Core Weather Categories using months with at least 5 crashes."
+          " Comparison Tip: Select up to 3 localities to compare their deduplicated monthly crash trends and weather risks head-to-head. On the trend chart, crimson isolates one primary signal: either a sustained risk shift lasting more than 1/3 of the timeframe, or the locality finishing highest at period end. Raw crash counts are only displayed for 1 locality at a time so larger and smaller communities are always compared fairly."
         )
       ),
       
@@ -807,6 +862,10 @@ ui <- page_navbar(
             textOutput("p2_ts_title", inline = TRUE)
           ),
           card_body(
+            tags$p(
+              class = "text-muted small mb-1",
+              textOutput("p2_ts_subtitle", inline = TRUE)
+            ),
             plotlyOutput("p2_ts_plot", height = "400px"),
             uiOutput("p2_ts_sr_summary")
           ),
@@ -822,12 +881,16 @@ ui <- page_navbar(
             textOutput("p2_weather_title", inline = TRUE)
           ),
           card_body(
+            tags$p(
+              class = "text-muted small mb-1",
+              textOutput("p2_weather_subtitle", inline = TRUE)
+            ),
             plotlyOutput("p2_weather_plot", height = "400px"),
             uiOutput("p2_weather_sr_summary")
           ),
           card_footer(
             class = "text-muted small",
-            "Side-by-side comparison of the 5 Core Weather Categories across your selected localities. Inspect the chart below to see each locality's time-adjusted monthly weather range."
+            "Highest weather risk is highlighted in crimson while comparison bars appear in muted grey with direct end-of-bar value labels. Inspect the chart below to see each locality's time-adjusted monthly weather range."
           )
         )
       ),
@@ -839,6 +902,10 @@ ui <- page_navbar(
           textOutput("p2_ci_header", inline = TRUE)
         ),
         card_body(
+          tags$p(
+            class = "text-muted small mb-2",
+            textOutput("p2_ci_subtitle", inline = TRUE)
+          ),
           layout_column_wrap(
             width = 1/2,
             tags$div(
@@ -850,7 +917,7 @@ ui <- page_navbar(
         ),
         card_footer(
           class = "text-muted small",
-          "How to read this chart (not a boxplot): Each locality appears on its own separate line within every weather category. The marker shows the Point Estimate (monthly mean), and the horizontal bar shows the Time-Adjusted Likely Range — a Simultaneous 95% Confidence Interval widened to account for consecutive months following multi-month traffic patterns across 2016–2023 and adjusted for multiple comparisons (Bonferroni)."
+          "How to read this chart (not a boxplot): Each row is directly labeled by weather category and locality (no legend needed), with the highest-burden locality highlighted in crimson and comparison rows in muted slate alongside exact numbers in the table. Horizontal bars show Time-Adjusted Simultaneous 95% Confidence Intervals (Bonferroni-adjusted across 2016–2023)."
         )
       ),
       
@@ -1122,7 +1189,7 @@ server <- function(input, output, session) {
       Current_Tier_Summary = overall_cnty %>%
         filter(Locality %in% p1_selected_counties()) %>%
         arrange(desc(Overall_Severe_Ratio_100k)),
-      M4_Deduplication_Audit = m4_dedup_audit_tbl
+      Deduplication_Audit = dedup_audit_tbl
     )
   })
   
@@ -1248,6 +1315,16 @@ server <- function(input, output, session) {
       )
   })
   
+  # Deterministic ranked slice shared by Page 1 Chart 1 title, plot, and screen-reader box
+  p1_county_ranked <- reactive({
+    df <- p1_county_summary() %>%
+      arrange(desc(.data[[input$p1_metric]]), desc(severe_accidents), census_name)
+    if (input$p1_pop_tier == "all") {
+      df <- df %>% slice_head(n = 15)
+    }
+    df
+  })
+  
   # Dynamic Page 1 KPI Titles & Benchmark Comparison Subtitles
   output$p1_kpi_total_title <- renderText({
     if (input$p1_pop_tier == "all") {
@@ -1358,7 +1435,7 @@ server <- function(input, output, session) {
     ratio_str <- if (tot_pop > 0) number((tot_sev / tot_pop) * 100000, 0.1, big.mark = ",") else "0.0"
     
     msg <- paste0(
-      "Overview for ", p1_tier_label(), " (", p1_year_label(), ", M4 deduplicated): ",
+      "Overview for ", p1_tier_label(), " (", p1_year_label(), ", deduplicated): ",
       comma(tot_acc), " total crashes (", comps$total, "); ",
       rate_str, " severe crash share (", comps$rate, "); and ",
       ratio_str, " severe crashes per 100,000 residents (", comps$ratio, ")."
@@ -1366,9 +1443,9 @@ server <- function(input, output, session) {
     render_a11y_box(msg, input$a11y_show_text)
   })
   
-  # Chart 1 Dynamic Story Title & Subtitle
+  # Chart 1 Dynamic Finding Title & Subtitle
   output$p1_county_header <- renderText({
-    df <- p1_county_summary() %>% arrange(desc(.data[[input$p1_metric]]))
+    df <- p1_county_ranked()
     if (nrow(df) == 0) {
       return(paste0("Severe Traffic Crashes Across ", p1_tier_short(), " (", p1_year_label(), ")"))
     }
@@ -1381,7 +1458,7 @@ server <- function(input, output, session) {
     )
     scope_phrase <- ifelse(input$p1_pop_tier == "all", "Virginia (Top 15 Shown)", paste0("the ", p1_tier_short()))
     paste0(
-      top_row$census_name, " Leads ", scope_phrase,
+      top_row$census_name, " Ranks Highest in ", scope_phrase,
       " with ", top_val, " (", p1_year_label(), ")"
     )
   })
@@ -1395,17 +1472,16 @@ server <- function(input, output, session) {
     )
     scope_note <- ifelse(
       input$p1_pop_tier == "all",
-      paste0("Top 15 of ", nrow(county_pop_ranks), " Virginia localities (", p1_year_label(), ")."),
-      paste0("Across ", p1_tier_label(), " (", p1_year_label(), ").")
+      paste0("Top 15 of ", nrow(county_pop_ranks), " Virginia localities (", p1_year_label(), "). Dark navy bar highlights #1 locality."),
+      paste0("Across ", p1_tier_label(), " (", p1_year_label(), "). Dark navy bar highlights #1 locality.")
     )
     paste0(metric_phrase, " — ", scope_note)
   })
   
+  # Explanatory Bar Chart: Focal #1 in Dark Navy, Peers in Light Grey, Direct Labels Always On
   output$p1_county_plot <- renderPlotly({
-    df <- p1_county_summary()
-    if (input$p1_pop_tier == "all") {
-      df <- df %>% slice_max(.data[[input$p1_metric]], n = 15)
-    }
+    df <- p1_county_ranked()
+    validate(need(nrow(df) > 0, "No locality records available for this selection."))
     
     metric_label <- switch(
       input$p1_metric,
@@ -1414,24 +1490,23 @@ server <- function(input, output, session) {
       "severe_ratio"    = "Severe Traffic Crashes per 100,000 Residents"
     )
     
+    hi_con   <- isTRUE(input$a11y_high_contrast)
+    base_sz  <- ifelse(hi_con, 13.5, 11.5)
+    lbl_sz   <- ifelse(hi_con, 3.6, 3.1)
+    peer_col <- ifelse(hi_con, "#94A3B8", muted_bar)
+    
     df <- df %>%
       mutate(
+        y_val    = .data[[input$p1_metric]],
+        is_top   = row_number() == 1L,
+        census_f = factor(census_name, levels = rev(census_name)),
         val_label = case_when(
           input$p1_metric == "severe_rate"  ~ percent(severe_rate, accuracy = 0.1),
           input$p1_metric == "severe_ratio" ~ number(severe_ratio, accuracy = 0.1, big.mark = ","),
           TRUE                              ~ comma(total_accidents)
-        )
-      )
-    
-    base_sz <- ifelse(isTRUE(input$a11y_high_contrast), 14, 12)
-    
-    p <- ggplot(
-      df,
-      aes(
-        x = reorder(census_name, .data[[input$p1_metric]]),
-        y = .data[[input$p1_metric]],
-        text = paste0(
-          "<b>", census_name, "</b><br>",
+        ),
+        hover_txt = paste0(
+          "<b>", census_name, ifelse(is_top, " (#1 Highest)", ""), "</b><br>",
           "Population: ", comma(population), "<br>",
           "Total Crashes: ", comma(total_accidents), "<br>",
           "Severe Crashes: ", comma(severe_accidents), "<br>",
@@ -1439,35 +1514,57 @@ server <- function(input, output, session) {
           "Severe Crashes per 100k: ", round(severe_ratio, 1)
         )
       )
-    ) +
+    
+    max_y <- max(df$y_val, na.rm = TRUE)
+    if (!is.finite(max_y) || max_y <= 0) max_y <- 1
+    df <- df %>% mutate(lbl_y = y_val + max_y * 0.018)
+    
+    p <- ggplot(df, aes(x = census_f, y = y_val)) +
       geom_col(
-        fill = exec_navy,
-        color = ifelse(isTRUE(input$a11y_high_contrast), "#000000", NA),
-        alpha = 0.92,
+        aes(fill = is_top, text = hover_txt),
+        color = ifelse(hi_con, "#1E293B", NA),
+        alpha = 0.95,
         width = 0.68
-      )
-    
-    if (isTRUE(input$a11y_high_contrast)) {
-      p <- p + geom_text(aes(label = val_label), hjust = -0.1, size = 3.8, fontface = "bold", color = "#000000")
-    }
-    
-    p <- p +
+      ) +
+      geom_text(
+        data = df %>% filter(!is_top),
+        aes(x = census_f, y = lbl_y, label = val_label),
+        hjust = 0, size = lbl_sz, fontface = "plain",
+        color = ifelse(hi_con, "#1E293B", "#475569"),
+        inherit.aes = FALSE
+      ) +
+      geom_text(
+        data = df %>% filter(is_top),
+        aes(x = census_f, y = lbl_y, label = val_label),
+        hjust = 0, size = lbl_sz + 0.3, fontface = "bold",
+        color = exec_navy,
+        inherit.aes = FALSE
+      ) +
+      scale_fill_manual(values = c("TRUE" = exec_navy, "FALSE" = peer_col)) +
       coord_flip() +
       labs(x = NULL, y = metric_label) +
-      theme_minimal(base_size = base_sz) +
-      theme(
-        panel.grid.minor = element_blank(),
-        axis.text.y = element_text(face = "bold", color = "#1A202C")
-      )
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
+      theme(legend.position = "none")
     
-    mult_hi <- ifelse(isTRUE(input$a11y_high_contrast), 0.22, 0.08)
+    mult_hi <- ifelse(hi_con, 0.28, 0.22)
     if (input$p1_metric == "severe_rate") {
-      p <- p + scale_y_continuous(labels = percent_format(), expand = expansion(mult = c(0, mult_hi)))
+      p <- p + scale_y_continuous(
+        labels = percent_format(accuracy = 1),
+        breaks = pct_axis_breaks,
+        expand = expansion(mult = c(0, mult_hi))
+      )
     } else {
-      p <- p + scale_y_continuous(labels = comma_format(), expand = expansion(mult = c(0, mult_hi)))
+      p <- p + scale_y_continuous(
+        labels = comma_format(),
+        expand = expansion(mult = c(0, mult_hi))
+      )
     }
     
     ggplotly(p, tooltip = "text") %>%
+      layout(
+        showlegend = FALSE,
+        margin     = list(t = 10, r = 24, b = 40, l = 10)
+      ) %>%
       config(
         displayModeBar = TRUE,
         displaylogo = FALSE
@@ -1475,10 +1572,7 @@ server <- function(input, output, session) {
   })
   
   output$p1_county_sr_summary <- renderUI({
-    df <- p1_county_summary() %>% arrange(desc(.data[[input$p1_metric]]))
-    if (input$p1_pop_tier == "all") {
-      df <- df %>% slice_head(n = 15)
-    }
+    df <- p1_county_ranked()
     if (nrow(df) == 0) return(NULL)
     top_row <- df %>% slice(1)
     bot_row <- df %>% slice(n())
@@ -1495,14 +1589,14 @@ server <- function(input, output, session) {
     msg <- paste0(
       "Locality comparison for ", p1_tier_label(), " (", p1_year_label(), "), ranked by ",
       p1_metric_label_clean(), ". ",
-      "Highest locality is ", top_row$census_name, " with ", fmt_val(top_row),
+      "Highlighted #1 locality is ", top_row$census_name, " with ", fmt_val(top_row),
       " (", comma(top_row$severe_accidents), " severe out of ", comma(top_row$total_accidents), " total crashes). ",
       "Lowest shown is ", bot_row$census_name, " with ", fmt_val(bot_row), "."
     )
     render_a11y_box(msg, input$a11y_show_text)
   })
   
-  # Default minimum accidents per weather condition set to 20
+  # Default minimum accidents per weather condition set to 20 (deterministic ranking)
   p1_weather_summary <- reactive({
     df <- p1_filtered_acc() %>%
       filter(!is.na(Weather_Condition), Weather_Condition != "") %>%
@@ -1514,7 +1608,8 @@ server <- function(input, output, session) {
         .groups = "drop"
       ) %>%
       filter(total_accidents >= 20) %>%
-      slice_max(severe_percent, n = 10)
+      arrange(desc(severe_percent), desc(total_accidents), Weather_Condition) %>%
+      slice_head(n = 10)
     
     m_groups  <- max(1, nrow(df))
     alpha_adj <- get_adjusted_alpha(m_groups, "bonferroni", alpha = 0.05)
@@ -1528,9 +1623,9 @@ server <- function(input, output, session) {
       )
   })
   
-  # Chart 2 Dynamic Story Title & Subtitle (Always Severe Crash Share %)
+  # Chart 2 Dynamic Finding Title & Subtitle (Always Severe Crash Share %)
   output$p1_weather_header <- renderText({
-    df <- p1_weather_summary() %>% arrange(desc(severe_percent))
+    df <- p1_weather_summary()
     if (nrow(df) == 0) {
       return(paste0(
         "Top Weather Conditions Linked to Severe Crashes in ",
@@ -1547,61 +1642,81 @@ server <- function(input, output, session) {
   
   output$p1_weather_subtitle <- renderText({
     paste0(
-      "Top 10 weather conditions most strongly associated with severe crashes across ",
-      p1_tier_label(), " (", p1_year_label(), "; min. 20 crashes). Always displays Severe Crash Share (%) regardless of Filter #3."
+      "Top 10 weather conditions across ", p1_tier_label(), " (", p1_year_label(),
+      "; min. 20 crashes). Teal bar highlights #1 weather driver; always shows Severe Crash Share (%)."
     )
   })
   
+  # Explanatory Bar Chart: Focal #1 in Teal, Peers in Light Grey, Direct Labels Always On
   output$p1_weather_plot <- renderPlotly({
     df <- p1_weather_summary()
     validate(
       need(nrow(df) > 0, "No weather conditions meet the minimum crash count (20 crashes) for this selection.")
     )
     
-    base_sz <- ifelse(isTRUE(input$a11y_high_contrast), 14, 12)
-    mult_hi <- ifelse(isTRUE(input$a11y_high_contrast), 0.22, 0.08)
+    hi_con   <- isTRUE(input$a11y_high_contrast)
+    base_sz  <- ifelse(hi_con, 13.5, 11.5)
+    lbl_sz   <- ifelse(hi_con, 3.6, 3.1)
+    peer_col <- ifelse(hi_con, "#94A3B8", muted_bar)
+    mult_hi  <- ifelse(hi_con, 0.28, 0.22)
     
-    p <- ggplot(
-      df,
-      aes(
-        x = reorder(Weather_Condition, severe_percent),
-        y = severe_percent,
-        text = paste0(
-          "<b>", Weather_Condition, "</b><br>",
+    max_y <- max(df$severe_percent, na.rm = TRUE)
+    if (!is.finite(max_y) || max_y <= 0) max_y <- 1
+    
+    df <- df %>%
+      mutate(
+        is_top    = row_number() == 1L,
+        weather_f = factor(Weather_Condition, levels = rev(Weather_Condition)),
+        val_label = percent(severe_percent, accuracy = 0.1),
+        lbl_y     = severe_percent + max_y * 0.018,
+        hover_txt = paste0(
+          "<b>", Weather_Condition, ifelse(is_top, " (#1 Weather Driver)", ""), "</b><br>",
           "Locality Group: ", p1_tier_short(), " (", p1_year_label(), ")<br>",
           "Severe Crash Share: ", percent(severe_percent, accuracy = 0.1), "<br>",
           "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
         )
       )
-    ) +
+    
+    p <- ggplot(df, aes(x = weather_f, y = severe_percent)) +
       geom_col(
-        fill = exec_teal,
-        color = ifelse(isTRUE(input$a11y_high_contrast), "#000000", NA),
-        alpha = 0.92,
+        aes(fill = is_top, text = hover_txt),
+        color = ifelse(hi_con, "#1E293B", NA),
+        alpha = 0.95,
         width = 0.68
-      )
-    
-    if (isTRUE(input$a11y_high_contrast)) {
-      p <- p + geom_text(
-        aes(label = percent(severe_percent, accuracy = 0.1)),
-        hjust = -0.1, size = 3.8, fontface = "bold", color = "#000000"
-      )
-    }
-    
-    p <- p +
+      ) +
+      geom_text(
+        data = df %>% filter(!is_top),
+        aes(x = weather_f, y = lbl_y, label = val_label),
+        hjust = 0, size = lbl_sz, fontface = "plain",
+        color = ifelse(hi_con, "#1E293B", "#475569"),
+        inherit.aes = FALSE
+      ) +
+      geom_text(
+        data = df %>% filter(is_top),
+        aes(x = weather_f, y = lbl_y, label = val_label),
+        hjust = 0, size = lbl_sz + 0.3, fontface = "bold",
+        color = exec_teal,
+        inherit.aes = FALSE
+      ) +
+      scale_fill_manual(values = c("TRUE" = exec_teal, "FALSE" = peer_col)) +
       coord_flip() +
-      scale_y_continuous(labels = percent_format(), expand = expansion(mult = c(0, mult_hi))) +
+      scale_y_continuous(
+        labels = percent_format(accuracy = 1),
+        breaks = pct_axis_breaks,
+        expand = expansion(mult = c(0, mult_hi))
+      ) +
       labs(
         x = NULL,
         y = paste0("Share of Crashes That Are Severe in ", p1_tier_short(), " (%)")
       ) +
-      theme_minimal(base_size = base_sz) +
-      theme(
-        panel.grid.minor = element_blank(),
-        axis.text.y = element_text(face = "bold", color = "#1A202C")
-      )
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
+      theme(legend.position = "none")
     
     ggplotly(p, tooltip = "text") %>%
+      layout(
+        showlegend = FALSE,
+        margin     = list(t = 10, r = 24, b = 40, l = 10)
+      ) %>%
       config(
         displayModeBar = TRUE,
         displaylogo = FALSE
@@ -1609,7 +1724,7 @@ server <- function(input, output, session) {
   })
   
   output$p1_weather_sr_summary <- renderUI({
-    df <- p1_weather_summary() %>% arrange(desc(severe_percent))
+    df <- p1_weather_summary()
     if (nrow(df) == 0) return(NULL)
     w1 <- df %>% slice(1)
     w2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
@@ -1617,7 +1732,7 @@ server <- function(input, output, session) {
     msg <- paste0(
       "Top weather conditions linked to severe crashes across ", p1_tier_label(), " (", p1_year_label(),
       ", minimum 20 crashes). ",
-      "Rank 1 is ", w1$Weather_Condition, " at ", percent(w1$severe_percent, 0.1),
+      "Highlighted #1 condition is ", w1$Weather_Condition, " at ", percent(w1$severe_percent, 0.1),
       " severe (", comma(w1$severe_accidents), " of ", comma(w1$total_accidents), " crashes; likely range / Bonferroni 95% CI: ",
       percent(w1$lower_ci, 0.1), " to ", percent(w1$upper_ci, 0.1), "). ",
       if (!is.null(w2)) paste0("Rank 2 is ", w2$Weather_Condition, " at ", percent(w2$severe_percent, 0.1), ".") else ""
@@ -1664,15 +1779,14 @@ server <- function(input, output, session) {
           Eff_Months    = NA_real_,
           NW_Lag        = NA_integer_,
           SE_Mult       = NA_real_
-        )
+        ) %>%
+        arrange(desc(Mean_Est), Group)
       return(df)
     }
     
     monthly <- p1_monthly_variance()
     if (input$p1_pop_tier == "all") {
-      top15_names <- p1_county_summary() %>%
-        slice_max(.data[[input$p1_metric]], n = 15) %>%
-        pull(census_name)
+      top15_names <- p1_county_ranked() %>% pull(census_name)
       monthly <- monthly %>% filter(census_name %in% top15_names)
     }
     
@@ -1690,12 +1804,12 @@ server <- function(input, output, session) {
       min_months  = 6
     )
     if (nrow(res) == 0) return(tibble())
-    res %>% arrange(desc(pop))
+    res %>% arrange(desc(Mean_Est), desc(pop))
   })
   
-  # Chart 3 Dynamic Story Title
+  # Chart 3 Dynamic Finding Title
   output$p1_ci_header <- renderText({
-    df <- p1_ci_data() %>% arrange(desc(Mean_Est))
+    df <- p1_ci_data()
     is_pct <- input$p1_ci_type %in% c("monthly_rate_ci", "weather_binom_ci")
     
     if (nrow(df) == 0) {
@@ -1712,17 +1826,17 @@ server <- function(input, output, session) {
       input$p1_ci_type,
       "monthly_ratio_ci" = paste0(
         "How Steady Are These Numbers? ", top_g$Group,
-        " Averages ", top_fmt, " Severe Crashes per 100k Each Month in ",
+        " Averages Highest at ", top_fmt, " Severe Crashes per 100k/Month in ",
         p1_tier_short(), " (", p1_year_label(), ")"
       ),
       "monthly_rate_ci" = paste0(
         "How Steady Are These Numbers? ", top_g$Group,
-        " Averages ", top_fmt, " Severe Crashes Each Month in ",
+        " Averages Highest at ", top_fmt, " Severe Share/Month in ",
         p1_tier_short(), " (", p1_year_label(), ")"
       ),
       "weather_binom_ci" = paste0(
         "How Reliable Are Weather Risk Differences in ", p1_tier_short(), "? ",
-        top_g$Group, " Leads at ", top_fmt, " (", p1_year_label(), ")"
+        top_g$Group, " Ranks Highest at ", top_fmt, " (", p1_year_label(), ")"
       )
     )
   })
@@ -1755,52 +1869,58 @@ server <- function(input, output, session) {
     plain_note <- switch(
       input$p1_ci_type,
       "monthly_ratio_ci" = paste0(
-        "Typical monthly average (red diamond) and time-adjusted likely range (blue bar) across ",
-        p1_tier_label(), " (", p1_year_label(),
-        "). Widened to account for consecutive months following multi-month traffic patterns rather than resetting independently each month.",
+        "Highest-burden locality highlighted in crimson; peers in muted slate. Diamond = monthly average; bar = time-adjusted likely range across ",
+        p1_tier_label(), " (", p1_year_label(), ").",
         trend_note
       ),
       "monthly_rate_ci" = paste0(
-        "Typical monthly severe crash share (red diamond) and time-adjusted likely range (blue bar) across ",
-        p1_tier_label(), " (", p1_year_label(),
-        "). Widened to account for consecutive months following multi-month traffic patterns rather than resetting independently each month.",
+        "Highest-burden locality highlighted in crimson; peers in muted slate. Diamond = monthly severe share; bar = time-adjusted likely range across ",
+        p1_tier_label(), " (", p1_year_label(), ").",
         trend_note
       ),
       "weather_binom_ci" = paste0(
-        "Overall severe crash share (red diamond) and likely range (blue bar) for each top weather condition in ",
-        p1_tier_label(), " (", p1_year_label(), "). Narrower bars reflect larger crash counts."
+        "Highest-risk weather condition highlighted in crimson; peers in muted slate. Diamond = severe share; bar = likely range in ",
+        p1_tier_label(), " (", p1_year_label(), ")."
       )
     )
     paste0(plain_note, stat_note)
   })
   
+  # Explanatory CI Plot: Focal #1 in Crimson, Peers in Muted Slate, Light Theme
   output$p1_ci_plot <- renderPlotly({
     df <- p1_ci_data()
     validate(need(nrow(df) > 0, "Insufficient data to compute confidence intervals."))
     
     is_pct     <- input$p1_ci_type %in% c("monthly_rate_ci", "weather_binom_ci")
     is_monthly <- input$p1_ci_type != "weather_binom_ci"
+    hi_con     <- isTRUE(input$a11y_high_contrast)
     
     y_lab  <- switch(
       input$p1_ci_type,
-      "monthly_ratio_ci" = paste0("Monthly Avg Severe Crashes per 100k — Mean ± Time-Adjusted 95% CI (", p1_tier_short(), ")"),
-      "monthly_rate_ci"  = paste0("Monthly Avg Severe Crash Share % — Mean ± Time-Adjusted 95% CI (", p1_tier_short(), ")"),
+      "monthly_ratio_ci" = paste0("Monthly Avg Severe Crashes per 100k — Mean ± Time-Adj. 95% CI (", p1_tier_short(), ")"),
+      "monthly_rate_ci"  = paste0("Monthly Avg Severe Crash Share % — Mean ± Time-Adj. 95% CI (", p1_tier_short(), ")"),
       "weather_binom_ci" = paste0("Severe Crash Share % — Sim. 95% Binomial CI (", p1_tier_short(), ")")
     )
     
-    unit_word <- ifelse(is_monthly, "months", "crashes")
-    range_lbl <- ifelse(is_monthly, "Time-Adjusted Likely Range (Sim. 95% CI, ", "Likely Range (Sim. 95% CI, ")
-    base_sz   <- ifelse(isTRUE(input$a11y_high_contrast), 14, 12)
+    unit_word  <- ifelse(is_monthly, "months", "crashes")
+    range_lbl  <- ifelse(is_monthly, "Time-Adjusted Likely Range (Sim. 95% CI, ", "Likely Range (Sim. 95% CI, ")
+    base_sz    <- ifelse(hi_con, 13.5, 11.5)
+    bar_lwd    <- ifelse(hi_con, 3.0, 2.3)
+    pt_size    <- ifelse(hi_con, 4.4, 3.6)
+    peer_bar   <- ifelse(hi_con, "#64748B", "#94A3B8")
+    peer_dot   <- ifelse(hi_con, "#334155", "#475569")
     
     df <- df %>%
       mutate(
+        is_top   = row_number() == 1L,
+        Group_f  = factor(Group, levels = rev(Group)),
         eff_line = if (is_monthly) {
           paste0("<br>Effective Independent Months: ~", round(Eff_Months, 1), " of ", comma(N_Units))
         } else {
           ""
         },
         hover_txt = paste0(
-          "<b>", Group, "</b><br>",
+          "<b>", Group, ifelse(is_top, " (#1 Highest)", ""), "</b><br>",
           "Point Estimate (Average): ", ifelse(is_pct, percent(Mean_Est, 0.1), round(Mean_Est, 2)), "<br>",
           range_lbl, percent(conf_level, 0.01), "): [",
           ifelse(is_pct, percent(CI_Lower, 0.1), round(CI_Lower, 2)), ", ",
@@ -1811,36 +1931,51 @@ server <- function(input, output, session) {
         )
       )
     
-    p <- ggplot(df, aes(x = reorder(Group, Mean_Est), y = Mean_Est)) +
-      geom_errorbar(
-        aes(ymin = CI_Lower, ymax = CI_Upper),
-        width = 0, color = exec_teal, linewidth = ifelse(isTRUE(input$a11y_high_contrast), 3.2, 2.4)
+    p <- ggplot(df) +
+      geom_segment(
+        data = df %>% filter(!is_top),
+        aes(x = CI_Lower, xend = CI_Upper, y = Group_f, yend = Group_f, text = hover_txt),
+        color = peer_bar, linewidth = bar_lwd * 0.88
       ) +
       geom_point(
-        aes(text = hover_txt),
-        color = exec_crimson, shape = 18, size = ifelse(isTRUE(input$a11y_high_contrast), 4.5, 3.6)
+        data = df %>% filter(!is_top),
+        aes(x = Mean_Est, y = Group_f, text = hover_txt),
+        color = peer_dot, shape = 18, size = pt_size * 0.92
       ) +
-      coord_flip() +
-      labs(x = NULL, y = y_lab) +
-      theme_minimal(base_size = base_sz) +
-      theme(axis.text.y = element_text(face = "bold"))
+      geom_segment(
+        data = df %>% filter(is_top),
+        aes(x = CI_Lower, xend = CI_Upper, y = Group_f, yend = Group_f, text = hover_txt),
+        color = exec_crimson, linewidth = bar_lwd + 0.4
+      ) +
+      geom_point(
+        data = df %>% filter(is_top),
+        aes(x = Mean_Est, y = Group_f, text = hover_txt),
+        color = exec_crimson, shape = 18, size = pt_size + 0.5
+      ) +
+      labs(x = y_lab, y = NULL) +
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
+      theme(legend.position = "none")
     
     if (is_pct) {
-      p <- p + scale_y_continuous(labels = percent_format())
+      p <- p + scale_x_continuous(labels = percent_format(accuracy = 1), breaks = pct_axis_breaks)
     } else {
-      p <- p + scale_y_continuous(labels = comma_format())
+      p <- p + scale_x_continuous(labels = comma_format())
     }
     
     ggplotly(p, tooltip = "text") %>%
+      layout(
+        showlegend = FALSE,
+        margin     = list(t = 10, r = 16, b = 40, l = 10)
+      ) %>%
       config(
         displayModeBar = TRUE,
         displaylogo = FALSE
       )
   })
   
-  # Hybrid Page 1 CI Summary (plain-language CI teaching + time-adjustment explanation)
+  # Hybrid Page 1 CI Summary (plain-language CI explanation + time-adjustment note)
   output$p1_ci_sr_summary <- renderUI({
-    df <- p1_ci_data() %>% arrange(desc(Mean_Est))
+    df <- p1_ci_data()
     if (nrow(df) == 0) return(NULL)
     
     is_pct     <- input$p1_ci_type %in% c("monthly_rate_ci", "weather_binom_ci")
@@ -1883,10 +2018,10 @@ server <- function(input, output, session) {
     }
     
     msg <- paste0(
-      "What this means (", p1_tier_label(), ", ", p1_year_label(), "; ", nrow(df), " groups shown, M4 deduplicated): ",
+      "What this means (", p1_tier_label(), ", ", p1_year_label(), "; ", nrow(df), " groups shown, deduplicated): ",
       "A ", ifelse(is_monthly, "time-adjusted simultaneous 95% confidence interval", "simultaneous 95% confidence interval"),
       " (shown as the likely range) gives a span of values consistent with the data, rather than relying on one single estimate. ",
-      "For the highest group, ", top_g$Group, ", the estimated ", metric_name, " is ",
+      "For the highlighted highest group, ", top_g$Group, ", the estimated ", metric_name, " is ",
       fmt(top_g$Mean_Est), " based on ", comma(top_g$N_Units), " ", unit_word,
       ", with a likely range (Bonferroni 95% CI) from ",
       fmt(top_g$CI_Lower), " to ", fmt(top_g$CI_Upper), ". ",
@@ -1961,12 +2096,6 @@ server <- function(input, output, session) {
     paste(locs, collapse = " vs. ")
   })
   
-  p2_color_map <- reactive({
-    locs <- p2_selected_locs()
-    if (length(locs) == 0) return(character(0))
-    setNames(p2_compare_colors[seq_along(locs)], locs)
-  })
-  
   p2_shape_map <- reactive({
     locs <- p2_selected_locs()
     if (length(locs) == 0) return(integer(0))
@@ -2008,7 +2137,7 @@ server <- function(input, output, session) {
       )
   })
   
-  # Dynamic KPI Titles, Lead Values & Comparison Lines
+  # Dynamic KPI Titles, Highest Values & Comparison Lines
   output$p2_kpi_total_title <- renderText({
     df <- p2_kpi_df()
     if (nrow(df) == 0) return("Total Recorded Crashes")
@@ -2095,33 +2224,8 @@ server <- function(input, output, session) {
         " severe crashes per 100k residents"
       )
     })
-    msg <- paste0("Locality comparison (2016–2023, M4 deduplicated) — ", paste(parts, collapse = "; "), ".")
+    msg <- paste0("Locality comparison (2016–2023, deduplicated) — ", paste(parts, collapse = "; "), ".")
     render_a11y_box(msg, input$a11y_show_text)
-  })
-  
-  output$p2_ts_title <- renderText({
-    metric_txt <- switch(
-      input$p2_ts_metric,
-      "ratio" = "Monthly Severe Crashes per 100k Residents",
-      "rate"  = "Monthly Severe Crash Share (%)",
-      "count" = "Monthly Severe Crash Count"
-    )
-    paste0("Over-Time Comparison: ", p2_locs_label(), " — ", metric_txt)
-  })
-  
-  output$p2_ts_footer <- renderText({
-    n_locs <- length(p2_selected_locs())
-    if (n_locs <= 1) {
-      "The line tracks deduplicated monthly results over time, while the shaded band shows the expected range of monthly variability (Bonferroni simultaneous 95% confidence band)."
-    } else if (input$p2_ts_metric == "count") {
-      "Raw crash counts are only plotted for a single locality at a time so differences in population size do not distort the comparison."
-    } else {
-      "Each colored line tracks one locality over time on a shared scale. Monthly confidence bands are turned off when comparing multiple localities so lines stay clear and easy to follow."
-    }
-  })
-  
-  output$p2_weather_title <- renderText({
-    paste0("Core Weather Drivers: ", p2_locs_label())
   })
   
   p2_ts_computed <- reactive({
@@ -2165,6 +2269,274 @@ server <- function(input, output, session) {
       )
   })
   
+  # ----------------------------------------------------------------------------
+  # MUTUALLY EXCLUSIVE SIGNAL ENGINE FOR PAGE 2 TIME SERIES
+  # Two mutually exclusive visual stories when comparing 2–3 localities:
+  #   (A) SUSTAINED RISK SHIFT: A locality surpasses the prior highest-burden
+  #       jurisdiction and remains highest for > 1/3 of shared months ->
+  #       mark & annotate that shift and bold ONLY that sustained section.
+  #   (B) ENDING HIGHEST BURDEN: No sustained shift (> 1/3) occurred ->
+  #       bold & annotate ONLY the locality finishing highest at period end.
+  # ----------------------------------------------------------------------------
+  p2_ts_story <- reactive({
+    locs   <- p2_selected_locs()
+    n_locs <- length(locs)
+    if (n_locs == 0) return(NULL)
+    if (input$p2_ts_metric == "count" && n_locs > 1) {
+      return(list(blocked_count = TRUE, n_locs = n_locs))
+    }
+    
+    ts_df <- tryCatch(p2_ts_computed(), error = function(e) NULL)
+    if (is.null(ts_df) || nrow(ts_df) == 0) return(NULL)
+    
+    metric_col <- switch(
+      input$p2_ts_metric,
+      "ratio" = "severe_ratio",
+      "rate"  = "severe_rate",
+      "count" = "severe_accidents"
+    )
+    
+    fmt_val <- function(v) {
+      if (is.na(v)) return("N/A")
+      switch(
+        input$p2_ts_metric,
+        "ratio" = paste0(number(v, accuracy = 0.1, big.mark = ","), " per 100k"),
+        "rate"  = percent(v, accuracy = 0.1),
+        "count" = paste0(comma(round(v)), " severe")
+      )
+    }
+    fmt_short <- function(v) {
+      if (is.na(v)) return("N/A")
+      switch(
+        input$p2_ts_metric,
+        "ratio" = number(v, accuracy = 0.1, big.mark = ","),
+        "rate"  = percent(v, accuracy = 0.1),
+        "count" = comma(round(v))
+      )
+    }
+    short_loc <- function(nm) str_remove(as.character(nm), " (County|city)$")
+    
+    work_df <- ts_df %>%
+      mutate(
+        loc_chr    = as.character(census_name),
+        month_date = as.Date(month_year),
+        val        = .data[[metric_col]]
+      ) %>%
+      filter(!is.na(val))
+    
+    if (nrow(work_df) == 0) return(NULL)
+    
+    min_d <- min(work_df$month_date)
+    max_d <- max(work_df$month_date)
+    
+    loc_stats <- work_df %>%
+      group_by(loc_chr) %>%
+      arrange(month_date, .by_group = TRUE) %>%
+      summarise(
+        mean_val   = mean(val, na.rm = TRUE),
+        peak_val   = max(val, na.rm = TRUE),
+        peak_date  = month_date[which.max(val)],
+        end_date   = last(month_date),
+        end_val    = last(val),
+        .groups    = "drop"
+      ) %>%
+      mutate(short_name = short_loc(loc_chr))
+    
+    shared_months <- work_df %>%
+      count(month_date) %>%
+      filter(n == n_locs)
+    
+    ref_end_date <- if (nrow(shared_months) > 0) max(shared_months$month_date) else max_d
+    
+    end_rank <- work_df %>%
+      filter(month_date == ref_end_date) %>%
+      left_join(loc_stats %>% select(loc_chr, mean_val, short_name), by = "loc_chr") %>%
+      arrange(desc(val), desc(mean_val))
+    
+    if (nrow(end_rank) == 0) {
+      end_rank <- loc_stats %>%
+        transmute(loc_chr, val = end_val, mean_val, short_name) %>%
+        arrange(desc(val), desc(mean_val))
+    }
+    
+    end_top_loc   <- end_rank$loc_chr[1]
+    end_top_short <- end_rank$short_name[1]
+    end_top_val   <- end_rank$val[1]
+    
+    # Detect sustained risk shifts (strictly > 1/3 of shared months after surpassing prior #1)
+    has_sig_shift    <- FALSE
+    n_crossings      <- 0L
+    total_cmp_months <- 0L
+    min_shift_months <- 2L
+    sig_shifts       <- tibble()
+    
+    if (n_locs > 1) {
+      month_top <- work_df %>%
+        group_by(month_date) %>%
+        filter(n() >= 2) %>%
+        summarise(
+          max_v   = max(val),
+          n_tied  = sum(abs(val - max_v) < 1e-12),
+          top_loc = ifelse(n_tied == 1L, loc_chr[which.max(val)], NA_character_),
+          .groups = "drop"
+        ) %>%
+        arrange(month_date)
+      
+      total_cmp_months <- nrow(month_top)
+      min_shift_months <- max(2L, as.integer(floor(total_cmp_months / 3) + 1L))
+      
+      # Carry forward isolated ties so a single tied month does not split an unbroken span
+      run_base <- month_top %>%
+        mutate(top_eff = top_loc) %>%
+        tidyr::fill(top_eff, .direction = "down") %>%
+        filter(!is.na(top_eff))
+      
+      if (nrow(run_base) >= 1) {
+        run_tbl <- run_base %>%
+          mutate(
+            run_id = cumsum(top_eff != lag(top_eff, default = first(top_eff))) + 1L
+          ) %>%
+          group_by(run_id, top_loc = top_eff) %>%
+          summarise(
+            start_date = min(month_date),
+            end_date   = max(month_date),
+            n_months   = n(),
+            .groups    = "drop"
+          ) %>%
+          arrange(run_id) %>%
+          mutate(
+            prev_top     = lag(top_loc),
+            share_pct    = n_months / pmax(1, total_cmp_months),
+            is_sig_shift = (run_id > 1L) & (n_months > (total_cmp_months / 3)) & (n_months >= 2L)
+          )
+        
+        n_crossings <- max(0L, as.integer(nrow(run_tbl) - 1L))
+        
+        sig_shifts <- run_tbl %>%
+          filter(is_sig_shift) %>%
+          left_join(
+            work_df %>% select(loc_chr, month_date, y_val = val),
+            by = c("top_loc" = "loc_chr", "start_date" = "month_date")
+          ) %>%
+          filter(!is.na(y_val))
+        
+        has_sig_shift <- nrow(sig_shifts) > 0
+      }
+    }
+    
+    end_mon_txt <- format(ref_end_date, "%b %Y")
+    span_yr_txt <- paste0(format(min_d, "%Y"), "–", format(max_d, "%Y"))
+    
+    if (n_locs == 1) {
+      r1 <- loc_stats %>% slice(1)
+      headline <- paste0(
+        r1$loc_chr, " Peaked at ", fmt_val(r1$peak_val),
+        " (", format(r1$peak_date, "%b %Y"), "), Ending at ",
+        fmt_val(r1$end_val), " (", format(r1$end_date, "%b %Y"), ")"
+      )
+      subtitle <- paste0(
+        "Deduplicated monthly trajectory (", span_yr_txt,
+        "). Solid line = monthly observed values; light band = simultaneous 95% confidence band (Bonferroni)."
+      )
+    } else if (has_sig_shift) {
+      # SIGNAL A: Sustained Risk Shift (> 1/3 of timeframe) — headline & visuals focus strictly on the shift
+      last_sh        <- sig_shifts %>% slice_tail(n = 1)
+      sh_mon_txt     <- format(last_sh$start_date[1], "%b %Y")
+      sh_top_short   <- short_loc(last_sh$top_loc[1])
+      sh_prev_short  <- short_loc(last_sh$prev_top[1])
+      sh_pct_txt     <- percent(last_sh$share_pct[1], accuracy = 1)
+      
+      headline <- paste0(
+        "Sustained Risk Shift: ", sh_top_short, " Surpassed ", sh_prev_short,
+        " in ", sh_mon_txt, ", Staying Highest for ", last_sh$n_months[1],
+        " Mos (", sh_pct_txt, " of Period)"
+      )
+      subtitle <- paste0(
+        "Bold crimson dot and segment isolate the sustained highest-burden period (> 1/3 of ",
+        total_cmp_months, " shared months; >= ", min_shift_months,
+        " consecutive mos). All other months and comparison localities recede in muted grey."
+      )
+    } else if (n_crossings == 0L) {
+      # SIGNAL B (Unbroken): Ending Highest Burden
+      headline <- paste0(
+        end_top_loc, " Remained Highest Throughout (", span_yr_txt, "), Finishing at ",
+        fmt_val(end_top_val), " (", end_mon_txt, ")"
+      )
+      subtitle <- paste0(
+        "Bold crimson line and endpoint highlight the highest-burden locality (", end_top_short,
+        "); comparison localities recede in dashed/dotted grey across all ",
+        total_cmp_months, " shared months."
+      )
+    } else {
+      # SIGNAL B (No sustained shift > 1/3): Ending Highest Burden
+      headline <- paste0(
+        end_top_loc, " Finished Highest at ", fmt_val(end_top_val),
+        " (", end_mon_txt, "); No Sustained Risk Shift"
+      )
+      subtitle <- paste0(
+        "No crossover lasted more than 1/3 of the ", total_cmp_months,
+        " shared months (>= ", min_shift_months,
+        " mos). Bold crimson line and endpoint highlight the locality finishing highest (",
+        end_top_short, ")."
+      )
+    }
+    
+    list(
+      blocked_count    = FALSE,
+      n_locs           = n_locs,
+      metric_col       = metric_col,
+      fmt_val          = fmt_val,
+      fmt_short        = fmt_short,
+      short_loc        = short_loc,
+      min_date         = min_d,
+      max_date         = max_d,
+      ref_end_date     = ref_end_date,
+      end_mon_txt      = end_mon_txt,
+      loc_stats        = loc_stats,
+      end_top_loc      = end_top_loc,
+      end_top_short    = end_top_short,
+      end_top_val      = end_top_val,
+      has_sig_shift    = has_sig_shift,
+      n_crossings      = n_crossings,
+      total_cmp_months = total_cmp_months,
+      min_shift_months = min_shift_months,
+      sig_shifts       = sig_shifts,
+      headline         = headline,
+      subtitle         = subtitle
+    )
+  })
+  
+  output$p2_ts_title <- renderText({
+    st <- p2_ts_story()
+    if (is.null(st)) {
+      return(paste0("Over-Time Comparison: ", p2_locs_label()))
+    }
+    if (isTRUE(st$blocked_count)) {
+      return(paste0("Raw Monthly Severe Counts Blocked for Multi-Locality Comparison (", p2_locs_label(), ")"))
+    }
+    st$headline
+  })
+  
+  output$p2_ts_subtitle <- renderText({
+    st <- p2_ts_story()
+    if (is.null(st) || isTRUE(st$blocked_count)) return("")
+    st$subtitle
+  })
+  
+  output$p2_ts_footer <- renderText({
+    st <- p2_ts_story()
+    n_locs <- length(p2_selected_locs())
+    if (n_locs <= 1) {
+      "Light theme removes non-data ink and labels the series directly at its endpoint. The shaded band marks the Bonferroni simultaneous 95% confidence band."
+    } else if (input$p2_ts_metric == "count") {
+      "Raw crash counts are only plotted for a single locality at a time so differences in population size do not distort the comparison."
+    } else if (!is.null(st) && isTRUE(st$has_sig_shift)) {
+      "Primary signal — Sustained Risk Shift: Because a locality surpassed the prior highest jurisdiction and remained highest for more than 1/3 of the observed timeframe, only that transition dot and sustained high-burden segment are bolded in crimson while all other periods recede in muted grey."
+    } else {
+      "Primary signal — Ending Highest Burden: Because no crossover lasted more than 1/3 of the observed timeframe, only the locality finishing highest at the end of the period is bolded and annotated in crimson while comparison localities appear in dashed/dotted grey."
+    }
+  })
+  
   output$p2_ts_plot <- renderPlotly({
     locs   <- p2_selected_locs()
     n_locs <- length(locs)
@@ -2186,117 +2558,399 @@ server <- function(input, output, session) {
     }
     
     ts_df   <- p2_ts_computed()
-    col_map <- p2_color_map()
-    shp_map <- p2_shape_map()
-    base_sz <- ifelse(isTRUE(input$a11y_high_contrast), 14, 12)
+    st      <- p2_ts_story()
+    validate(need(!is.null(st), "No time-series data available for the selected localities."))
     
-    if (input$p2_ts_metric == "ratio") {
-      p <- ggplot(ts_df, aes(x = month_year, y = severe_ratio, color = census_name, fill = census_name, group = census_name))
-      
-      # Show shaded variability band ONLY when 1 locality is selected
-      if (n_locs == 1) {
-        p <- p + geom_ribbon(aes(ymin = ratio_low, ymax = ratio_high), alpha = 0.24, color = NA)
-      }
-      
-      p <- p +
-        geom_line(linewidth = 0.9) +
-        geom_point(
-          aes(
-            shape = census_name,
-            text = if (n_locs == 1) {
-              paste0(
-                "<b>", census_name, " — ", format(month_year, "%b %Y"), "</b><br>",
-                "Severe Crashes per 100k: ", round(severe_ratio, 2), "<br>",
-                "Expected Range (Sim. Poisson 95% CI): ", round(ratio_low, 2), " to ", round(ratio_high, 2), "<br>",
-                "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
-              )
-            } else {
-              paste0(
-                "<b>", census_name, " — ", format(month_year, "%b %Y"), "</b><br>",
-                "Severe Crashes per 100k: ", round(severe_ratio, 2), "<br>",
-                "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
-              )
-            }
-          ),
-          size = 1.9
-        ) +
-        labs(x = "Month", y = "Monthly Severe Crashes per 100k Residents", color = NULL, fill = NULL, shape = NULL)
-    } else if (input$p2_ts_metric == "count") {
-      # Only reached when n_locs == 1 due to guard above
-      p <- ggplot(ts_df, aes(x = month_year, y = severe_accidents, color = census_name, fill = census_name, group = census_name)) +
-        geom_ribbon(aes(ymin = pois_low, ymax = pois_high), alpha = 0.24, color = NA) +
-        geom_line(linewidth = 0.9) +
-        geom_point(
-          aes(
-            shape = census_name,
-            text = paste0(
-              "<b>", census_name, " — ", format(month_year, "%b %Y"), "</b><br>",
-              "Severe Crashes: ", comma(severe_accidents), "<br>",
-              "Expected Range (Sim. Poisson 95% CI): ", round(pois_low, 1), " to ", round(pois_high, 1), "<br>",
-              "Total Crashes: ", comma(total_accidents)
-            )
-          ),
-          size = 1.9
-        ) +
-        labs(x = "Month", y = "Monthly Severe Traffic Crashes", color = NULL, fill = NULL, shape = NULL)
+    hi_con  <- isTRUE(input$a11y_high_contrast)
+    base_sz <- ifelse(hi_con, 13.5, 11.5)
+    
+    plot_df <- ts_df %>%
+      mutate(
+        loc_chr    = as.character(census_name),
+        month_date = as.Date(month_year),
+        y_val      = .data[[st$metric_col]]
+      ) %>%
+      filter(!is.na(y_val))
+    
+    validate(need(nrow(plot_df) > 0, "No valid monthly observations for this selection."))
+    
+    y_lab <- switch(
+      input$p2_ts_metric,
+      "ratio" = "Monthly Severe Crashes per 100k",
+      "rate"  = "Monthly Severe Crash Share (%)",
+      "count" = "Monthly Severe Traffic Crashes"
+    )
+    
+    span_days <- max(30, as.numeric(st$max_date - st$min_date))
+    date_brk  <- if (span_days <= 400) "2 months" else if (span_days <= 900) "6 months" else "1 year"
+    date_lbl  <- if (span_days <= 900) "%b %Y" else "%Y"
+    label_gap <- days(max(12L, as.integer(round(span_days * 0.018))))
+    right_pad <- days(max(50L, as.integer(round(span_days * 0.30))))
+    
+    y_max_raw <- if (n_locs == 1) {
+      switch(
+        input$p2_ts_metric,
+        "ratio" = max(plot_df$ratio_high, plot_df$y_val, na.rm = TRUE),
+        "rate"  = max(plot_df$rate_high,  plot_df$y_val, na.rm = TRUE),
+        "count" = max(plot_df$pois_high,  plot_df$y_val, na.rm = TRUE)
+      )
     } else {
-      ts_valid <- ts_df %>% filter(!is.na(severe_rate))
-      p <- ggplot(ts_valid, aes(x = month_year, y = severe_rate, color = census_name, fill = census_name, group = census_name))
-      
-      # Show shaded variability band ONLY when 1 locality is selected
-      if (n_locs == 1) {
-        p <- p + geom_ribbon(aes(ymin = rate_low, ymax = rate_high), alpha = 0.24, color = NA)
-      }
-      
-      p <- p +
-        geom_line(linewidth = 0.9) +
-        geom_point(
-          aes(
-            shape = census_name,
-            text = if (n_locs == 1) {
-              paste0(
-                "<b>", census_name, " — ", format(month_year, "%b %Y"), "</b><br>",
-                "Severe Crash Share: ", percent(severe_rate, accuracy = 0.1), "<br>",
-                "Expected Range (Sim. Binomial 95% CI): ", percent(rate_low, 0.1), " to ", percent(rate_high, 0.1), "<br>",
-                "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
-              )
-            } else {
-              paste0(
-                "<b>", census_name, " — ", format(month_year, "%b %Y"), "</b><br>",
-                "Severe Crash Share: ", percent(severe_rate, accuracy = 0.1), "<br>",
-                "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
-              )
-            }
-          ),
-          size = 1.9
-        ) +
-        scale_y_continuous(labels = percent_format()) +
-        labs(x = "Month", y = "Monthly Severe Crash Share (%)", color = NULL, fill = NULL, shape = NULL)
+      max(plot_df$y_val, na.rm = TRUE)
     }
+    y_upper <- ifelse(is.finite(y_max_raw) && y_max_raw > 0, y_max_raw * 1.15, 1)
+    if (input$p2_ts_metric == "rate") y_upper <- min(1.05, max(y_upper, max(plot_df$y_val, na.rm = TRUE) * 1.12))
     
-    p <- p +
-      scale_color_manual(values = col_map) +
-      scale_fill_manual(values = col_map) +
-      scale_shape_manual(values = shp_map) +
-      scale_x_datetime(date_labels = "%b %Y", date_breaks = "6 months") +
-      theme_minimal(base_size = base_sz) +
-      theme(axis.text.x = element_text(angle = 45, hjust = 1))
-    
-    plt <- ggplotly(p, tooltip = "text") %>%
-      config(
-        displayModeBar = TRUE,
-        displaylogo = FALSE
+    ts_light_theme <- theme_exec_light(base_size = base_sz, grid_axis = "y") +
+      theme(
+        axis.text.y     = element_text(color = "#475569", face = "plain"),
+        axis.title.x    = element_blank(),
+        legend.position = "none"
       )
     
     if (n_locs == 1) {
-      plt <- plt %>% layout(showlegend = FALSE)
-    } else {
-      plt <- plt %>% layout(
-        legend = list(orientation = "h", x = 0.5, xanchor = "center", y = 1.12, title = list(text = "")),
-        margin = list(t = 48)
+      # Single locality: solid crimson trajectory, CI band, peak callout & direct endpoint label
+      focal_col   <- exec_crimson
+      band_low    <- switch(input$p2_ts_metric, "ratio" = plot_df$ratio_low,  "rate" = plot_df$rate_low,  "count" = plot_df$pois_low)
+      band_high   <- switch(input$p2_ts_metric, "ratio" = plot_df$ratio_high, "rate" = plot_df$rate_high, "count" = plot_df$pois_high)
+      ci_type_lbl <- ifelse(input$p2_ts_metric == "rate", "Sim. Binomial 95% CI", "Sim. Poisson 95% CI")
+      
+      plot_df <- plot_df %>%
+        mutate(
+          ci_low  = band_low,
+          ci_high = band_high,
+          hover_txt = paste0(
+            "<b>", loc_chr, " — ", format(month_date, "%b %Y"), "</b><br>",
+            y_lab, ": ", vapply(y_val, st$fmt_short, character(1)), "<br>",
+            "Expected Range (", ci_type_lbl, "): ",
+            vapply(ci_low, st$fmt_short, character(1)), " to ",
+            vapply(ci_high, st$fmt_short, character(1)), "<br>",
+            "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
+          )
+        )
+      
+      end_pt  <- plot_df %>% arrange(month_date) %>% slice_tail(n = 1) %>%
+        mutate(
+          label_x      = month_date + label_gap,
+          direct_label = paste0(st$short_loc(loc_chr), "\n", st$fmt_short(y_val))
+        )
+      peak_pt <- plot_df %>% slice_max(y_val, n = 1, with_ties = FALSE)
+      mid_d   <- st$min_date + days(as.integer(round(span_days / 2)))
+      pk_hj   <- ifelse(peak_pt$month_date > mid_d, 1, 0)
+      pk_x    <- if (pk_hj == 1) peak_pt$month_date - label_gap else peak_pt$month_date + label_gap
+      
+      p <- ggplot(plot_df, aes(x = month_date, y = y_val)) +
+        geom_ribbon(aes(ymin = ci_low, ymax = ci_high), fill = focal_col, alpha = 0.14, color = NA) +
+        geom_line(color = focal_col, linewidth = ifelse(hi_con, 1.4, 1.05)) +
+        geom_point(aes(text = hover_txt), color = focal_col, size = ifelse(hi_con, 1.8, 1.2), alpha = 0.65) +
+        geom_point(data = end_pt, aes(x = month_date, y = y_val), color = focal_col, size = 3.2, inherit.aes = FALSE) +
+        geom_point(data = peak_pt, aes(x = month_date, y = y_val), color = exec_navy, size = 3.4, inherit.aes = FALSE) +
+        geom_text(
+          data = peak_pt,
+          aes(
+            x     = pk_x,
+            y     = pmin(y_upper * 0.96, y_val + y_upper * 0.04),
+            label = paste0("Peak: ", st$fmt_short(y_val), " (", format(month_date, "%b %Y"), ")")
+          ),
+          hjust = pk_hj, size = ifelse(hi_con, 3.6, 3.1), fontface = "bold", color = exec_navy,
+          inherit.aes = FALSE
+        ) +
+        geom_text(
+          data = end_pt,
+          aes(x = label_x, y = y_val, label = direct_label),
+          hjust = 0, size = ifelse(hi_con, 3.8, 3.3), fontface = "bold", color = focal_col,
+          inherit.aes = FALSE
+        )
+    } else if (isTRUE(st$has_sig_shift) && nrow(st$sig_shifts) > 0) {
+      # ------------------------------------------------------------------------
+      # SIGNAL A (MUTUALLY EXCLUSIVE): SUSTAINED RISK SHIFT (> 1/3 OF TIMEFRAME)
+      # All full series sit in muted grey; ONLY the overtaking locality's
+      # sustained high-burden segment is bolded in crimson with a bold dot +
+      # annotation marking the exact shift month.
+      # ------------------------------------------------------------------------
+      draw_levels <- locs
+      grey_cols   <- if (hi_con) c("#475569", "#64748B", "#7C8B9E") else c("#64748B", "#94A3B8", "#A0AEC0")
+      grey_types  <- c("solid", "dashed", "dotted")
+      
+      col_vals <- setNames(grey_cols[seq_along(draw_levels)], draw_levels)
+      lt_vals  <- setNames(grey_types[seq_along(draw_levels)], draw_levels)
+      
+      plot_df <- plot_df %>%
+        mutate(
+          loc_draw = factor(loc_chr, levels = draw_levels),
+          hover_txt = paste0(
+            "<b>", loc_chr, " — ", format(month_date, "%b %Y"), "</b><br>",
+            y_lab, ": ", vapply(y_val, st$fmt_short, character(1)), "<br>",
+            "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
+          )
+        )
+      
+      # Extract strictly the bolded sustained-shift section(s)
+      bold_seg_df <- pmap_dfr(
+        st$sig_shifts %>% select(run_id, top_loc, start_date, end_date),
+        function(run_id, top_loc, start_date, end_date) {
+          plot_df %>%
+            filter(loc_chr == top_loc, month_date >= start_date, month_date <= end_date) %>%
+            mutate(seg_group = paste0(top_loc, "_run_", run_id))
+        }
       )
+      
+      # Neutral direct end-of-line labels for identification (no competing ending highlight)
+      end_pts <- plot_df %>%
+        group_by(loc_chr, loc_draw) %>%
+        arrange(month_date, .by_group = TRUE) %>%
+        slice_tail(n = 1) %>%
+        ungroup() %>%
+        mutate(
+          label_x      = month_date + label_gap,
+          label_y      = nudge_end_labels(y_val, 0, y_upper * 0.94, min_gap_frac = 0.095),
+          direct_label = paste0(st$short_loc(loc_chr), " (", vapply(y_val, st$fmt_short, character(1)), ")")
+        )
+      
+      mid_d <- st$min_date + days(as.integer(round(span_days / 2)))
+      sig_pts <- st$sig_shifts %>%
+        mutate(
+          top_short  = vapply(top_loc, st$short_loc, character(1)),
+          prev_short = vapply(prev_top, st$short_loc, character(1)),
+          c_hj       = ifelse(start_date > mid_d, 1L, 0L),
+          lbl_x      = if_else(c_hj == 1L, start_date - label_gap, start_date + label_gap),
+          lbl_y      = if_else(
+            y_val > y_upper * 0.74,
+            pmax(y_upper * 0.14, y_val - y_upper * 0.14),
+            pmin(y_upper * 0.94, y_val + y_upper * 0.13)
+          ),
+          sig_lbl    = paste0(
+            top_short, " surpassed ", prev_short, "\n(",
+            format(start_date, "%b %Y"), " · highest for ", n_months, " mos)"
+          ),
+          sig_hover  = paste0(
+            "<b>Sustained Risk Shift: ", top_loc, "</b><br>",
+            "Surpassed ", prev_top, " in ", format(start_date, "%b %Y"), "<br>",
+            "Held highest monthly burden for ", n_months, " consecutive months (",
+            percent(share_pct, accuracy = 0.1), " of timeframe)<br>",
+            y_lab, ": ", vapply(y_val, st$fmt_short, character(1))
+          )
+        )
+      
+      # If two qualifying shifts exist, ensure vertical separation between their callouts
+      if (nrow(sig_pts) == 2 && abs(sig_pts$lbl_y[2] - sig_pts$lbl_y[1]) < y_upper * 0.14) {
+        sig_pts$lbl_y[2] <- if (sig_pts$lbl_y[1] > y_upper * 0.5) {
+          max(y_upper * 0.14, sig_pts$lbl_y[1] - y_upper * 0.18)
+        } else {
+          min(y_upper * 0.94, sig_pts$lbl_y[1] + y_upper * 0.18)
+        }
+      }
+      
+      p <- ggplot() +
+        geom_line(
+          data = plot_df,
+          aes(x = month_date, y = y_val, color = loc_draw, linetype = loc_draw, group = loc_draw),
+          linewidth = ifelse(hi_con, 0.90, 0.72),
+          alpha     = ifelse(hi_con, 0.85, 0.72)
+        ) +
+        geom_point(
+          data = plot_df,
+          aes(x = month_date, y = y_val, color = loc_draw, text = hover_txt),
+          size  = ifelse(hi_con, 1.2, 0.9),
+          alpha = ifelse(hi_con, 0.50, 0.30)
+        ) +
+        # Bold crimson overlay strictly along the sustained high-burden segment
+        geom_line(
+          data = bold_seg_df,
+          aes(x = month_date, y = y_val, group = seg_group),
+          color     = exec_crimson,
+          linewidth = ifelse(hi_con, 2.0, 1.65),
+          inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = bold_seg_df,
+          aes(x = month_date, y = y_val, text = hover_txt),
+          color = exec_crimson,
+          size  = ifelse(hi_con, 1.8, 1.3),
+          alpha = 0.80,
+          inherit.aes = FALSE
+        ) +
+        # Subtle right-edge endpoint dots & neutral slate direct labels
+        geom_point(
+          data = end_pts,
+          aes(x = month_date, y = y_val, color = loc_draw),
+          size = 2.2,
+          inherit.aes = FALSE
+        ) +
+        geom_text(
+          data = end_pts,
+          aes(x = label_x, y = label_y, label = direct_label),
+          hjust = 0, size = ifelse(hi_con, 3.4, 3.0), fontface = "plain", color = "#475569",
+          inherit.aes = FALSE
+        ) +
+        # Bold transition marker (white halo + crimson dot) & shift annotation
+        geom_segment(
+          data = sig_pts,
+          aes(x = start_date, xend = start_date, y = y_val, yend = lbl_y),
+          color = exec_crimson, linewidth = 0.75, linetype = "dotted", inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = sig_pts,
+          aes(x = start_date, y = y_val),
+          color = "#FFFFFF", size = ifelse(hi_con, 7.0, 6.2), inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = sig_pts,
+          aes(x = start_date, y = y_val, text = sig_hover),
+          color = exec_crimson, size = ifelse(hi_con, 5.2, 4.6), inherit.aes = FALSE
+        ) +
+        scale_color_manual(values = col_vals) +
+        scale_linetype_manual(values = lt_vals)
+      
+      sig_left  <- sig_pts %>% filter(c_hj == 0L)
+      sig_right <- sig_pts %>% filter(c_hj == 1L)
+      if (nrow(sig_left) > 0) {
+        p <- p + geom_text(
+          data = sig_left,
+          aes(x = lbl_x, y = lbl_y, label = sig_lbl),
+          hjust = 0, size = ifelse(hi_con, 3.35, 3.0),
+          fontface = "bold", color = exec_crimson, inherit.aes = FALSE
+        )
+      }
+      if (nrow(sig_right) > 0) {
+        p <- p + geom_text(
+          data = sig_right,
+          aes(x = lbl_x, y = lbl_y, label = sig_lbl),
+          hjust = 1, size = ifelse(hi_con, 3.35, 3.0),
+          fontface = "bold", color = exec_crimson, inherit.aes = FALSE
+        )
+      }
+    } else {
+      # ------------------------------------------------------------------------
+      # SIGNAL B (MUTUALLY EXCLUSIVE): ENDING HIGHEST BURDEN (NO SHIFT > 1/3)
+      # No mid-series annotations; bold solid crimson line, bold endpoint dot,
+      # and direct endpoint callout highlight ONLY the locality finishing highest.
+      # ------------------------------------------------------------------------
+      other_locs  <- setdiff(locs, st$end_top_loc)
+      draw_levels <- c(rev(other_locs), st$end_top_loc)
+      
+      grey_cols  <- if (hi_con) c("#475569", "#64748B") else c("#64748B", "#94A3B8")
+      grey_types <- c("dashed", "dotted")
+      
+      col_vals <- setNames(c(rev(grey_cols[seq_along(other_locs)]), exec_crimson), draw_levels)
+      lt_vals  <- setNames(c(rev(grey_types[seq_along(other_locs)]), "solid"), draw_levels)
+      lw_vals  <- setNames(c(rep(ifelse(hi_con, 0.90, 0.72), length(other_locs)), ifelse(hi_con, 1.65, 1.35)), draw_levels)
+      pt_vals  <- setNames(c(rep(ifelse(hi_con, 1.1, 0.8), length(other_locs)), ifelse(hi_con, 1.6, 1.2)), draw_levels)
+      alp_vals <- setNames(c(rep(ifelse(hi_con, 0.85, 0.72), length(other_locs)), 1.0), draw_levels)
+      
+      plot_df <- plot_df %>%
+        mutate(
+          loc_draw = factor(loc_chr, levels = draw_levels),
+          is_top   = loc_chr == st$end_top_loc,
+          hover_txt = paste0(
+            "<b>", loc_chr, ifelse(is_top, " (Highest at Period End)", ""), " — ", format(month_date, "%b %Y"), "</b><br>",
+            y_lab, ": ", vapply(y_val, st$fmt_short, character(1)), "<br>",
+            "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
+          )
+        )
+      
+      end_pts <- plot_df %>%
+        group_by(loc_chr, loc_draw, is_top) %>%
+        arrange(month_date, .by_group = TRUE) %>%
+        slice_tail(n = 1) %>%
+        ungroup() %>%
+        mutate(
+          label_x      = month_date + label_gap,
+          label_y      = nudge_end_labels(y_val, 0, y_upper * 0.93, min_gap_frac = 0.12),
+          direct_label = ifelse(
+            is_top,
+            paste0(st$short_loc(loc_chr), " (", vapply(y_val, st$fmt_short, character(1)), ")\nHighest in ", st$end_mon_txt),
+            paste0(st$short_loc(loc_chr), " (", vapply(y_val, st$fmt_short, character(1)), ")")
+          ),
+          end_hover    = paste0(
+            "<b>Highest at Period End: ", loc_chr, "</b><br>",
+            "Final Month (", format(month_date, "%b %Y"), "): ", vapply(y_val, st$fmt_short, character(1)), "<br>",
+            "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(total_accidents)
+          )
+        )
+      
+      top_end_pt <- end_pts %>% filter(is_top)
+      
+      p <- ggplot() +
+        geom_line(
+          data = plot_df,
+          aes(
+            x = month_date, y = y_val,
+            color = loc_draw, linetype = loc_draw,
+            linewidth = loc_draw, alpha = loc_draw, group = loc_draw
+          )
+        ) +
+        geom_point(
+          data = plot_df,
+          aes(
+            x = month_date, y = y_val,
+            color = loc_draw, size = loc_draw,
+            text = hover_txt
+          ),
+          alpha = ifelse(hi_con, 0.55, 0.35)
+        ) +
+        geom_point(
+          data = end_pts %>% filter(!is_top),
+          aes(x = month_date, y = y_val, color = loc_draw),
+          size = 2.2,
+          inherit.aes = FALSE
+        ) +
+        # Bold endpoint dot (white halo + crimson dot) for the locality finishing highest
+        geom_point(
+          data = top_end_pt,
+          aes(x = month_date, y = y_val),
+          color = "#FFFFFF", size = ifelse(hi_con, 6.8, 6.0),
+          inherit.aes = FALSE
+        ) +
+        geom_point(
+          data = top_end_pt,
+          aes(x = month_date, y = y_val, text = end_hover),
+          color = exec_crimson, size = ifelse(hi_con, 5.0, 4.4),
+          inherit.aes = FALSE
+        ) +
+        geom_text(
+          data = end_pts %>% filter(!is_top),
+          aes(x = label_x, y = label_y, label = direct_label, color = loc_draw),
+          hjust = 0, size = ifelse(hi_con, 3.4, 3.0), fontface = "plain",
+          inherit.aes = FALSE
+        ) +
+        geom_text(
+          data = top_end_pt,
+          aes(x = label_x, y = label_y, label = direct_label),
+          hjust = 0, size = ifelse(hi_con, 3.7, 3.25), fontface = "bold", color = exec_crimson,
+          inherit.aes = FALSE
+        ) +
+        scale_color_manual(values = col_vals) +
+        scale_linetype_manual(values = lt_vals) +
+        scale_linewidth_manual(values = lw_vals) +
+        scale_size_manual(values = pt_vals) +
+        scale_alpha_manual(values = alp_vals)
     }
-    plt
+    
+    p <- p +
+      scale_x_date(
+        date_breaks = date_brk,
+        date_labels = date_lbl,
+        limits      = c(st$min_date, st$max_date + right_pad),
+        expand      = expansion(mult = c(0.01, 0.02))
+      ) +
+      labs(x = NULL, y = y_lab) +
+      ts_light_theme
+    
+    if (input$p2_ts_metric == "rate") {
+      p <- p + scale_y_continuous(labels = percent_format(accuracy = 1), breaks = pct_axis_breaks, limits = c(0, y_upper), expand = expansion(mult = c(0, 0.02)))
+    } else {
+      p <- p + scale_y_continuous(labels = comma_format(), limits = c(0, y_upper), expand = expansion(mult = c(0, 0.02)))
+    }
+    
+    ggplotly(p, tooltip = "text") %>%
+      layout(
+        showlegend = FALSE,
+        margin     = list(t = 16, r = 16, b = 36, l = 56)
+      ) %>%
+      config(
+        displayModeBar = TRUE,
+        displaylogo    = FALSE
+      )
   })
   
   output$p2_ts_sr_summary <- renderUI({
@@ -2312,53 +2966,44 @@ server <- function(input, output, session) {
       return(render_a11y_box(msg, input$a11y_show_text))
     }
     
-    ts_df <- p2_ts_computed()
-    if (nrow(ts_df) == 0) return(NULL)
+    st <- p2_ts_story()
+    if (is.null(st) || nrow(st$loc_stats) == 0) return(NULL)
     
-    if (input$p2_ts_metric == "ratio") {
-      s <- ts_df %>%
-        group_by(census_name) %>%
-        summarise(
-          avg_v = mean(severe_ratio, na.rm = TRUE),
-          pk_v  = max(severe_ratio, na.rm = TRUE),
-          pk_m  = format(month_year[which.max(severe_ratio)], "%B %Y"),
-          .groups = "drop"
-        ) %>%
-        arrange(desc(avg_v))
-      parts <- pmap_chr(s, function(census_name, avg_v, pk_v, pk_m) {
-        paste0(census_name, " averages ", round(avg_v, 1), " per 100k/month (peak ", round(pk_v, 1), " in ", pk_m, ")")
-      })
-      msg <- paste0("Monthly per-100k trend comparison: ", paste(parts, collapse = "; "), ".")
-    } else if (input$p2_ts_metric == "count") {
-      s <- ts_df %>%
-        group_by(census_name) %>%
-        summarise(
-          avg_v = mean(severe_accidents, na.rm = TRUE),
-          pk_v  = max(severe_accidents, na.rm = TRUE),
-          pk_m  = format(month_year[which.max(severe_accidents)], "%B %Y"),
-          .groups = "drop"
-        ) %>%
-        arrange(desc(avg_v))
-      parts <- pmap_chr(s, function(census_name, avg_v, pk_v, pk_m) {
-        paste0(census_name, " averages ", round(avg_v, 1), " severe crashes/month (peak ", comma(pk_v), " in ", pk_m, ")")
-      })
-      msg <- paste0("Monthly severe count trend: ", paste(parts, collapse = "; "), ".")
+    parts <- pmap_chr(st$loc_stats %>% arrange(desc(end_val)), function(loc_chr, mean_val, peak_val, peak_date, end_date, end_val, short_name) {
+      paste0(
+        loc_chr, " ends at ", st$fmt_val(end_val), " (", format(end_date, "%b %Y"),
+        "), averaging ", st$fmt_val(mean_val), "/month (peak ", st$fmt_val(peak_val),
+        " in ", format(peak_date, "%b %Y"), ")"
+      )
+    })
+    
+    signal_note <- if (st$n_locs > 1 && isTRUE(st$has_sig_shift) && nrow(st$sig_shifts) > 0) {
+      sig_desc <- pmap_chr(
+        st$sig_shifts %>% select(top_loc, prev_top, start_date, n_months, share_pct),
+        function(top_loc, prev_top, start_date, n_months, share_pct) {
+          paste0(
+            top_loc, " surpassed ", prev_top, " in ", format(start_date, "%B %Y"),
+            " and held the highest monthly burden for ", n_months, " consecutive months (",
+            percent(share_pct, accuracy = 0.1), " of shared months)"
+          )
+        }
+      )
+      paste0(" Sustained risk shift (> 1/3 of timeframe): ", paste(sig_desc, collapse = "; "), ".")
+    } else if (st$n_locs > 1 && st$n_crossings == 0L) {
+      paste0(" ", st$end_top_loc, " remained highest across all ", st$total_cmp_months, " shared months with no crossovers.")
+    } else if (st$n_locs > 1) {
+      paste0(
+        " No crossover lasted more than 1/3 of the ", st$total_cmp_months,
+        " shared months; ", st$end_top_loc, " finished highest at period end."
+      )
     } else {
-      s <- ts_df %>%
-        filter(!is.na(severe_rate)) %>%
-        group_by(census_name) %>%
-        summarise(
-          avg_v = mean(severe_rate, na.rm = TRUE),
-          pk_v  = max(severe_rate, na.rm = TRUE),
-          pk_m  = format(month_year[which.max(severe_rate)], "%B %Y"),
-          .groups = "drop"
-        ) %>%
-        arrange(desc(avg_v))
-      parts <- pmap_chr(s, function(census_name, avg_v, pk_v, pk_m) {
-        paste0(census_name, " averages ", percent(avg_v, 0.1), " severe share (peak ", percent(pk_v, 0.1), " in ", pk_m, ")")
-      })
-      msg <- paste0("Monthly severe share trend comparison: ", paste(parts, collapse = "; "), ".")
+      ""
     }
+    
+    msg <- paste0(
+      "Finding: ", st$headline, ".", signal_note, " Details: ",
+      paste(parts, collapse = "; "), "."
+    )
     render_a11y_box(msg, input$a11y_show_text)
   })
   
@@ -2428,19 +3073,69 @@ server <- function(input, output, session) {
       )
   })
   
-  # Weather bar chart: single locality or side-by-side comparison (up to 3 localities)
-  output$p2_weather_plot <- renderPlotly({
-    locs    <- p2_selected_locs()
-    n_locs  <- length(locs)
-    col_map <- p2_color_map()
-    
+  # Shared filtered dataset for Page 2 Weather Bar title, subtitle, plot, and SR box
+  p2_weather_plot_df <- reactive({
+    locs  <- p2_selected_locs()
     w_all <- p2_weather_data()
-    df <- map_dfr(locs, function(loc) {
+    if (length(locs) == 0 || nrow(w_all) == 0) return(tibble())
+    
+    map_dfr(locs, function(loc) {
       sub <- w_all %>% filter(as.character(census_name) == loc)
       f10 <- sub %>% filter(qualifying_months >= 10)
       if (nrow(f10) > 0) f10 else sub %>% filter(qualifying_months >= 3)
     }) %>%
-      mutate(census_name = factor(census_name, levels = locs))
+      mutate(
+        loc_chr = as.character(census_name),
+        y_val   = .data[[input$p2_weather_metric]]
+      ) %>%
+      arrange(desc(y_val), desc(severe_accidents), Weather_Group)
+  })
+  
+  # Dynamic Finding Title & Subtitle for Page 2 Weather Bar Chart
+  output$p2_weather_title <- renderText({
+    df <- p2_weather_plot_df()
+    if (nrow(df) == 0) {
+      return(paste0("Core Weather Drivers: ", p2_locs_label()))
+    }
+    top_r   <- df %>% slice(1)
+    is_rate <- input$p2_weather_metric == "severe_rate"
+    top_fmt <- if (is_rate) {
+      paste0(percent(top_r$severe_rate, accuracy = 0.1), " severe share")
+    } else {
+      paste0(number(top_r$severe_ratio, accuracy = 0.1, big.mark = ","), " severe per 100k")
+    }
+    
+    if (length(p2_selected_locs()) == 1) {
+      paste0(top_r$Weather_Group, " Ranks Highest in ", top_r$loc_chr, " at ", top_fmt)
+    } else {
+      short_l <- str_remove(top_r$loc_chr, " (County|city)$")
+      paste0(top_r$Weather_Group, " in ", short_l, " Carries Highest Weather Risk at ", top_fmt)
+    }
+  })
+  
+  output$p2_weather_subtitle <- renderText({
+    df <- p2_weather_plot_df()
+    if (nrow(df) == 0) return("")
+    top_r   <- df %>% slice(1)
+    short_l <- str_remove(top_r$loc_chr, " (County|city)$")
+    if (length(p2_selected_locs()) == 1) {
+      paste0(
+        "5 Core Weather Categories in ", top_r$loc_chr,
+        " (2016–2023). Crimson bar highlights #1 weather category; other categories in light grey."
+      )
+    } else {
+      paste0(
+        "Side-by-side comparison across 5 Core Weather Categories (2016–2023). Crimson highlights highest-risk locality (",
+        short_l, "); comparison localities appear in muted grey."
+      )
+    }
+  })
+  
+  # Explanatory Weather Bar Chart: Focal Crimson Subject vs. Muted Grey Peers + Direct Labels Always On
+  output$p2_weather_plot <- renderPlotly({
+    locs   <- p2_selected_locs()
+    n_locs <- length(locs)
+    df     <- p2_weather_plot_df()
     
     validate(
       need(nrow(df) > 0, "No weather categories in the selected localities meet the minimum qualifying months threshold.")
@@ -2453,93 +3148,122 @@ server <- function(input, output, session) {
       "Total Severe Crashes per 100,000 Residents"
     )
     
-    # Order weather categories by average value across selected localities
+    hi_con   <- isTRUE(input$a11y_high_contrast)
+    base_sz  <- ifelse(hi_con, 13.5, 11.5)
+    lbl_sz   <- ifelse(hi_con, 3.5, 3.0)
+    mult_hi  <- ifelse(hi_con, 0.28, 0.22)
+    peer_col <- ifelse(hi_con, "#94A3B8", muted_bar)
+    
+    max_y <- max(df$y_val, na.rm = TRUE)
+    if (!is.finite(max_y) || max_y <= 0) max_y <- 1
+    
+    # Order weather categories by highest value so the highest-risk category always sits at the top
     cat_order <- df %>%
       group_by(Weather_Group) %>%
-      summarise(ord_val = mean(.data[[input$p2_weather_metric]], na.rm = TRUE), .groups = "drop") %>%
+      summarise(ord_val = max(y_val, na.rm = TRUE), .groups = "drop") %>%
       arrange(ord_val) %>%
       pull(Weather_Group)
     
     df <- df %>%
       mutate(
-        Weather_Group = factor(Weather_Group, levels = cat_order),
-        val_label = if (is_rate) percent(severe_rate, 0.1) else round(severe_ratio, 1)
+        Weather_f = factor(Weather_Group, levels = cat_order),
+        val_label = if (is_rate) percent(severe_rate, accuracy = 0.1) else number(severe_ratio, accuracy = 0.1, big.mark = ","),
+        lbl_y     = y_val + max_y * 0.018
       )
     
-    base_sz <- ifelse(isTRUE(input$a11y_high_contrast), 14, 12)
-    mult_hi <- ifelse(isTRUE(input$a11y_high_contrast), 0.22, 0.08)
-    
     if (n_locs == 1) {
-      p <- ggplot(
-        df,
-        aes(
-          x = Weather_Group,
-          y = .data[[input$p2_weather_metric]],
-          text = paste0(
-            "<b>", Weather_Group, " (", census_name, ")</b><br>",
+      df <- df %>%
+        mutate(
+          is_top = row_number() == 1L,
+          hover_txt = paste0(
+            "<b>", Weather_Group, ifelse(is_top, " (#1 Weather Category)", ""), " (", loc_chr, ")</b><br>",
             "Qualifying Months: ", qualifying_months, "<br>",
             "Severe Crash Share: ", percent(severe_rate, accuracy = 0.1), "<br>",
             "Severe Crashes per 100k: ", round(severe_ratio, 2), "<br>",
             "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(accidents)
           )
-        )
-      ) +
-        geom_col(
-          fill = "#483D8B",
-          color = ifelse(isTRUE(input$a11y_high_contrast), "#000000", NA),
-          alpha = 0.90,
-          width = 0.65
         )
       
-      if (isTRUE(input$a11y_high_contrast)) {
-        p <- p + geom_text(aes(label = val_label), hjust = -0.1, size = 3.8, fontface = "bold", color = "#000000")
-      }
+      p <- ggplot(df, aes(x = Weather_f, y = y_val)) +
+        geom_col(
+          aes(fill = is_top, text = hover_txt),
+          color = ifelse(hi_con, "#1E293B", NA),
+          alpha = 0.95,
+          width = 0.65
+        ) +
+        geom_text(
+          data = df %>% filter(!is_top),
+          aes(x = Weather_f, y = lbl_y, label = val_label),
+          hjust = 0, size = lbl_sz, fontface = "plain",
+          color = ifelse(hi_con, "#1E293B", "#475569"),
+          inherit.aes = FALSE
+        ) +
+        geom_text(
+          data = df %>% filter(is_top),
+          aes(x = Weather_f, y = lbl_y, label = val_label),
+          hjust = 0, size = lbl_sz + 0.3, fontface = "bold",
+          color = exec_crimson,
+          inherit.aes = FALSE
+        ) +
+        scale_fill_manual(values = c("TRUE" = exec_crimson, "FALSE" = peer_col))
     } else {
-      p <- ggplot(
-        df,
-        aes(
-          x = Weather_Group,
-          y = .data[[input$p2_weather_metric]],
-          fill = census_name,
-          text = paste0(
-            "<b>", census_name, " — ", Weather_Group, "</b><br>",
+      # Focal highlight: locality achieving the peak bar in crimson; peers in distinct muted greys
+      top_loc    <- df$loc_chr[1]
+      other_locs <- setdiff(locs, top_loc)
+      loc_levels <- c(top_loc, other_locs)
+      grey_fills <- if (hi_con) c("#64748B", "#94A3B8") else c("#94A3B8", "#CBD5E1")
+      col_vals   <- setNames(c(exec_crimson, grey_fills[seq_along(other_locs)]), loc_levels)
+      
+      df <- df %>%
+        mutate(
+          loc_f      = factor(loc_chr, levels = loc_levels),
+          is_top_loc = loc_chr == top_loc,
+          hover_txt  = paste0(
+            "<b>", loc_chr, ifelse(is_top_loc, " (Highest-Risk Locality)", ""), " — ", Weather_Group, "</b><br>",
             "Qualifying Months: ", qualifying_months, "<br>",
             "Severe Crash Share: ", percent(severe_rate, accuracy = 0.1), "<br>",
             "Severe Crashes per 100k: ", round(severe_ratio, 2), "<br>",
             "Severe / Total Crashes: ", comma(severe_accidents), " / ", comma(accidents)
           )
         )
-      ) +
+      
+      p <- ggplot(df, aes(x = Weather_f, y = y_val, fill = loc_f)) +
         geom_col(
+          aes(text = hover_txt),
           position = position_dodge(width = 0.78),
-          color = ifelse(isTRUE(input$a11y_high_contrast), "#000000", NA),
-          alpha = 0.92,
+          color = ifelse(hi_con, "#1E293B", NA),
+          alpha = 0.95,
           width = 0.70
         ) +
-        scale_fill_manual(values = col_map)
-      
-      if (isTRUE(input$a11y_high_contrast)) {
-        p <- p + geom_text(
-          aes(label = val_label),
+        geom_text(
+          aes(y = lbl_y, label = val_label, group = loc_f),
           position = position_dodge(width = 0.78),
-          hjust = -0.1, size = 3.3, fontface = "bold", color = "#000000"
-        )
-      }
+          hjust = 0, size = lbl_sz - 0.15, fontface = "bold",
+          color = "#1E293B"
+        ) +
+        scale_fill_manual(values = col_vals)
     }
     
     p <- p +
       coord_flip() +
       labs(x = NULL, y = y_lab, fill = NULL) +
-      theme_minimal(base_size = base_sz) +
-      theme(
-        panel.grid.minor = element_blank(),
-        axis.text.y = element_text(face = "bold", color = "#1A202C")
-      )
+      theme_exec_light(base_size = base_sz, grid_axis = "x")
+    
+    if (n_locs == 1) {
+      p <- p + theme(legend.position = "none")
+    }
     
     if (is_rate) {
-      p <- p + scale_y_continuous(labels = percent_format(), expand = expansion(mult = c(0, mult_hi)))
+      p <- p + scale_y_continuous(
+        labels = percent_format(accuracy = 1),
+        breaks = pct_axis_breaks,
+        expand = expansion(mult = c(0, mult_hi))
+      )
     } else {
-      p <- p + scale_y_continuous(labels = comma_format(), expand = expansion(mult = c(0, mult_hi)))
+      p <- p + scale_y_continuous(
+        labels = comma_format(),
+        expand = expansion(mult = c(0, mult_hi))
+      )
     }
     
     plt <- ggplotly(p, tooltip = "text") %>%
@@ -2548,30 +3272,28 @@ server <- function(input, output, session) {
         displaylogo = FALSE
       )
     
-    if (n_locs > 1) {
+    if (n_locs == 1) {
+      plt <- plt %>% layout(
+        showlegend = FALSE,
+        margin     = list(t = 12, r = 24, b = 40, l = 10)
+      )
+    } else {
       plt <- plt %>% layout(
         legend = list(orientation = "h", x = 0.5, xanchor = "center", y = 1.12, title = list(text = "")),
-        margin = list(t = 48)
+        margin = list(t = 44, r = 24, b = 40, l = 10)
       )
     }
     plt
   })
   
   output$p2_weather_sr_summary <- renderUI({
-    locs  <- p2_selected_locs()
-    w_all <- p2_weather_data()
-    df <- map_dfr(locs, function(loc) {
-      sub <- w_all %>% filter(as.character(census_name) == loc)
-      f10 <- sub %>% filter(qualifying_months >= 10)
-      if (nrow(f10) > 0) f10 else sub %>% filter(qualifying_months >= 3)
-    })
+    locs <- p2_selected_locs()
+    df   <- p2_weather_plot_df()
     if (nrow(df) == 0) return(NULL)
     
     is_rate <- input$p2_weather_metric == "severe_rate"
     parts <- map_chr(locs, function(loc) {
-      sub <- df %>%
-        filter(as.character(census_name) == loc) %>%
-        arrange(desc(.data[[input$p2_weather_metric]]))
+      sub <- df %>% filter(loc_chr == loc)
       if (nrow(sub) == 0) return(paste0(loc, ": insufficient qualifying months"))
       top_w <- sub %>% slice(1)
       val_txt <- if (is_rate) {
@@ -2579,10 +3301,15 @@ server <- function(input, output, session) {
       } else {
         paste0(round(top_w$severe_ratio, 1), " severe per 100k")
       }
-      paste0(loc, " is led by ", top_w$Weather_Group, " (", val_txt, ")")
+      paste0(loc, " is highest under ", top_w$Weather_Group, " (", val_txt, ")")
     })
     
-    msg <- paste0("Core weather comparison: ", paste(parts, collapse = "; "), ".")
+    top_all <- df %>% slice(1)
+    top_txt <- if (is_rate) percent(top_all$severe_rate, 0.1) else paste0(round(top_all$severe_ratio, 1), " per 100k")
+    msg <- paste0(
+      "Highest overall weather risk is ", top_all$Weather_Group, " in ", top_all$loc_chr,
+      " (", top_txt, "). By locality: ", paste(parts, collapse = "; "), "."
+    )
     render_a11y_box(msg, input$a11y_show_text)
   })
   
@@ -2636,25 +3363,54 @@ server <- function(input, output, session) {
         CI_Lower      = pmax(0, Mean_Est - (t_val * SE)),
         CI_Upper      = pmin(upper_cap, Mean_Est + (t_val * SE))
       ) %>%
-      arrange(desc(Mean_Est))
+      arrange(desc(Mean_Est), Group)
   })
   
+  # Dynamic Finding Headline & Subtitle for Page 2 Weather CI Panel
   output$p2_ci_header <- renderText({
     df <- p2_ci_data()
-    m_val <- if (nrow(df) > 0) df$m_comparisons[1] else 1
-    c_lvl <- if (nrow(df) > 0) percent(df$conf_level[1], accuracy = 0.01) else "95.0%"
+    if (nrow(df) == 0) {
+      return(paste0("Monthly Weather Averages & Time-Adjusted 95% CIs: ", p2_locs_label()))
+    }
+    top_c   <- df %>% slice(1)
+    is_pct  <- (input$p2_weather_metric == "severe_rate")
+    top_fmt <- if (is_pct) {
+      paste0(percent(top_c$Mean_Est, accuracy = 0.1), " severe share/mo")
+    } else {
+      paste0(number(top_c$Mean_Est, accuracy = 0.1, big.mark = ","), " severe per 100k/mo")
+    }
+    
+    if (length(p2_selected_locs()) == 1) {
+      paste0(top_c$Group, " Averages Highest in ", top_c$census_name, " at ", top_fmt)
+    } else {
+      short_l <- str_remove(as.character(top_c$census_name), " (County|city)$")
+      paste0(top_c$Group, " in ", short_l, " Averages Highest at ", top_fmt)
+    }
+  })
+  
+  output$p2_ci_subtitle <- renderText({
+    df <- p2_ci_data()
+    if (nrow(df) == 0) return("")
+    m_val   <- df$m_comparisons[1]
+    c_lvl   <- percent(df$conf_level[1], accuracy = 0.01)
+    short_l <- str_remove(as.character(df$census_name[1]), " (County|city)$")
+    top_phrase <- if (length(p2_selected_locs()) == 1) {
+      paste0("Crimson highlights #1 weather category (", df$Group[1], "); other categories in muted slate.")
+    } else {
+      paste0("Crimson highlights highest-burden locality (", short_l, "); comparison rows in muted slate (no legend needed — each row is directly labeled).")
+    }
     paste0(
-      "Monthly Weather Averages & Time-Adjusted Simultaneous 95% Confidence Intervals: ",
-      p2_locs_label(), " (Bonferroni, m = ", m_val, ", ", c_lvl, " level)"
+      top_phrase,
+      " [Time-Adjusted Bonferroni Simultaneous 95% CI: m = ", m_val,
+      " comparisons, ", c_lvl, " individual interval level.]"
     )
   })
   
-  # Dedicated separate horizontal rows per Locality x Weather Category (never stacked on the same line)
+  # Explanatory Weather CI Plot: Focal Crimson Subject vs. Muted Slate Peers, Direct Row Labels (No Legend)
   output$p2_ci_plot <- renderPlotly({
     df      <- p2_ci_data()
     locs    <- p2_selected_locs()
     n_locs  <- length(locs)
-    col_map <- p2_color_map()
     shp_map <- p2_shape_map()
     
     validate(need(nrow(df) > 0, "No weather categories have enough qualifying months in the selected localities."))
@@ -2662,29 +3418,40 @@ server <- function(input, output, session) {
     is_pct <- (input$p2_weather_metric == "severe_rate")
     x_lab  <- ifelse(
       is_pct,
-      "Monthly Avg Severe Crash Share % (Mean ± Time-Adjusted Sim. 95% CI)",
-      "Monthly Avg Severe Crashes per 100k Residents (Mean ± Time-Adjusted Sim. 95% CI)"
+      "Monthly Avg Severe Crash Share % (Mean ± Time-Adj. Sim. 95% CI)",
+      "Monthly Avg Severe Crashes per 100k Residents (Mean ± Time-Adj. Sim. 95% CI)"
     )
+    
+    hi_con   <- isTRUE(input$a11y_high_contrast)
+    base_sz  <- ifelse(hi_con, 13, 11.5)
+    bar_lwd  <- ifelse(hi_con, 3.0, 2.2)
+    pt_size  <- ifelse(hi_con, 4.2, 3.4)
+    peer_bar <- ifelse(hi_con, "#64748B", "#94A3B8")
+    peer_dot <- ifelse(hi_con, "#334155", "#475569")
     
     cat_order <- df %>%
       group_by(Group) %>%
-      summarise(ord_val = mean(Mean_Est, na.rm = TRUE), .groups = "drop") %>%
+      summarise(ord_val = max(Mean_Est, na.rm = TRUE), .groups = "drop") %>%
       arrange(ord_val) %>%
       pull(Group)
     
-    # Assign each Locality x Weather Category its own strictly separate integer y-position
+    top_loc <- as.character(df$census_name[1])
+    top_grp <- as.character(df$Group[1])
+    
     df <- df %>%
       mutate(
-        short_name = str_remove(as.character(census_name), " (County|city)$"),
+        loc_chr    = as.character(census_name),
+        short_name = str_remove(loc_chr, " (County|city)$"),
         cat_rank   = match(Group, cat_order),
-        loc_rank   = match(as.character(census_name), locs)
+        loc_rank   = match(loc_chr, locs),
+        is_focal   = if (n_locs == 1) (Group == top_grp) else (loc_chr == top_loc)
       ) %>%
       arrange(cat_rank, desc(loc_rank)) %>%
       mutate(
         y_pos     = row_number(),
         row_label = if (n_locs == 1) Group else paste0(Group, " — ", short_name),
         hover_txt = paste0(
-          "<b>", census_name, " — ", Group, "</b><br>",
+          "<b>", census_name, " — ", Group, ifelse(is_focal, " (Highlighted)", ""), "</b><br>",
           "Qualifying Months (n): ", N_Units,
           " (Effective Independent Months: ~", round(Eff_Months, 1), ")<br>",
           "Monthly Average (Mean): ", ifelse(is_pct, percent(Mean_Est, 0.1), round(Mean_Est, 2)), "<br>",
@@ -2694,44 +3461,67 @@ server <- function(input, output, session) {
         )
       )
     
-    # Subtle horizontal dividers separating each weather category block when comparing 2-3 localities
     divider_y <- if (n_locs > 1 && nrow(df) > 1) {
       which(df$Group != dplyr::lag(df$Group)) - 0.5
     } else {
       numeric(0)
     }
     
-    base_sz <- ifelse(isTRUE(input$a11y_high_contrast), 13, 11.5)
-    bar_lwd <- ifelse(isTRUE(input$a11y_high_contrast), 3.0, 2.2)
-    pt_size <- ifelse(isTRUE(input$a11y_high_contrast), 4.2, 3.4)
-    
     p <- ggplot(df)
     
     if (length(divider_y) > 0) {
-      p <- p + geom_hline(yintercept = divider_y, linetype = "dashed", color = "#CBD5E1", linewidth = 0.5)
+      p <- p + geom_hline(yintercept = divider_y, linetype = "dashed", color = "#E2E8F0", linewidth = 0.5)
     }
     
     if (n_locs == 1) {
       p <- p +
         geom_segment(
+          data = df %>% filter(!is_focal),
           aes(x = CI_Lower, xend = CI_Upper, y = y_pos, yend = y_pos, text = hover_txt),
-          color = exec_teal, linewidth = bar_lwd
+          color = peer_bar, linewidth = bar_lwd * 0.88
         ) +
         geom_point(
+          data = df %>% filter(!is_focal),
           aes(x = Mean_Est, y = y_pos, text = hover_txt),
-          color = exec_crimson, shape = 18, size = pt_size
+          color = peer_dot, shape = 18, size = pt_size * 0.92
+        ) +
+        geom_segment(
+          data = df %>% filter(is_focal),
+          aes(x = CI_Lower, xend = CI_Upper, y = y_pos, yend = y_pos, text = hover_txt),
+          color = exec_crimson, linewidth = bar_lwd + 0.4
+        ) +
+        geom_point(
+          data = df %>% filter(is_focal),
+          aes(x = Mean_Est, y = y_pos, text = hover_txt),
+          color = exec_crimson, shape = 18, size = pt_size + 0.5
         )
     } else {
+      other_locs <- setdiff(locs, top_loc)
+      grey_cols  <- if (hi_con) c("#475569", "#64748B") else c("#64748B", "#94A3B8")
+      col_vals   <- setNames(c(exec_crimson, grey_cols[seq_along(other_locs)]), c(top_loc, other_locs))
+      
       p <- p +
         geom_segment(
+          data = df %>% filter(!is_focal),
           aes(x = CI_Lower, xend = CI_Upper, y = y_pos, yend = y_pos, color = census_name, text = hover_txt),
-          linewidth = bar_lwd, alpha = 0.88
+          linewidth = bar_lwd * 0.88, alpha = 0.85
         ) +
         geom_point(
+          data = df %>% filter(!is_focal),
           aes(x = Mean_Est, y = y_pos, color = census_name, shape = census_name, text = hover_txt),
-          size = pt_size
+          size = pt_size * 0.92
         ) +
-        scale_color_manual(values = col_map) +
+        geom_segment(
+          data = df %>% filter(is_focal),
+          aes(x = CI_Lower, xend = CI_Upper, y = y_pos, yend = y_pos, color = census_name, text = hover_txt),
+          linewidth = bar_lwd + 0.4, alpha = 0.96
+        ) +
+        geom_point(
+          data = df %>% filter(is_focal),
+          aes(x = Mean_Est, y = y_pos, color = census_name, shape = census_name, text = hover_txt),
+          size = pt_size + 0.4
+        ) +
+        scale_color_manual(values = col_vals) +
         scale_shape_manual(values = shp_map)
     }
     
@@ -2742,39 +3532,29 @@ server <- function(input, output, session) {
         expand = expansion(add = 0.6)
       ) +
       labs(x = x_lab, y = NULL, color = NULL, shape = NULL) +
-      theme_minimal(base_size = base_sz) +
-      theme(
-        panel.grid.minor.y = element_blank(),
-        panel.grid.major.y = element_blank(),
-        axis.text.y = element_text(face = "bold", color = "#1A202C")
-      )
+      theme_exec_light(base_size = base_sz, grid_axis = "x") +
+      theme(legend.position = "none")
     
     if (is_pct) {
-      p <- p + scale_x_continuous(labels = percent_format())
+      p <- p + scale_x_continuous(labels = percent_format(accuracy = 1), breaks = pct_axis_breaks)
     } else {
       p <- p + scale_x_continuous(labels = comma_format())
     }
     
-    plt <- ggplotly(p, tooltip = "text") %>%
+    ggplotly(p, tooltip = "text") %>%
+      layout(
+        showlegend = FALSE,
+        margin     = list(t = 12, r = 16, b = 40, l = 10)
+      ) %>%
       config(
         displayModeBar = TRUE,
         displaylogo = FALSE
       )
-    
-    if (n_locs == 1) {
-      plt <- plt %>% layout(showlegend = FALSE)
-    } else {
-      plt <- plt %>% layout(
-        legend = list(orientation = "h", x = 0.5, xanchor = "center", y = 1.10, title = list(text = "")),
-        margin = list(t = 48)
-      )
-    }
-    plt
   })
   
-  # Hybrid Page 2 CI Summary (plain-language CI teaching + time-adjustment explanation)
+  # Hybrid Page 2 CI Summary (plain-language CI explanation + time-adjustment note)
   output$p2_ci_sr_summary <- renderUI({
-    df <- p2_ci_data() %>% arrange(desc(Mean_Est))
+    df <- p2_ci_data()
     if (nrow(df) == 0) return(NULL)
     
     is_pct <- input$p2_weather_metric == "severe_rate"
@@ -2930,11 +3710,11 @@ server <- function(input, output, session) {
       !is.na(raw_weather$Weather_Category) &
         raw_weather$Weather_Category == raw_weather$Expected_Category
     )
-    m4_dedup_ok <- nrow(loc_df) > 0 &&
-      deduplicate_m4_records(
+    dedup_ok <- nrow(loc_df) > 0 &&
+      deduplicate_records(
         loc_df,
-        time_thresh_sec = m4_time_window_sec,
-        dist_thresh_m   = m4_dist_thresh_m
+        time_thresh_sec = dedup_time_window_sec,
+        dist_thresh_m   = dedup_dist_thresh_m
       )$n_removed == 0L
     
     tibble(
@@ -2946,7 +3726,7 @@ server <- function(input, output, session) {
         "Newey-West HAC monthly standard errors are finite and non-negative",
         "Weather severe + non-severe counts equal total",
         "Weather descriptions match assigned categories",
-        "Zero M4 near-duplicates remain in selected localities (<=2 min, <=100 m)"
+        "Zero near-duplicates remain in selected localities (<=2 min, <=100 m)"
       ),
       Status = c(
         check_status(poisson_ok, nrow(ts) > 0),
@@ -2956,7 +3736,7 @@ server <- function(input, output, session) {
         check_status(nw_se_ok, nrow(ci) > 0),
         check_status(weather_counts_ok, nrow(weather) > 0),
         check_status(grouping_ok, nrow(raw_weather) > 0),
-        check_status(m4_dedup_ok, nrow(loc_df) > 0)
+        check_status(dedup_ok, nrow(loc_df) > 0)
       )
     )
   })
@@ -3059,8 +3839,8 @@ server <- function(input, output, session) {
     export_settings <- tibble(
       Setting = c(
         "Selected Localities (Max 3)",
-        "M4 Near-Duplicate Filter",
-        "Statewide Rows Removed by M4 Filter",
+        "Space-Time Near-Duplicate Filter",
+        "Statewide Rows Removed by Deduplication Filter",
         "Weather Grouping",
         "Time-Series Metric",
         "Weather Metric",
@@ -3072,7 +3852,7 @@ server <- function(input, output, session) {
       Value = c(
         paste(p2_selected_locs(), collapse = ", "),
         "<= 2 minutes (120 s) AND <= 100 m Haversine (earliest kept; exact-second ties keep highest Severity)",
-        paste0(comma(n_m4_dups_removed), " of ", comma(n_before_m4_dedup), " (", sprintf("%.2f%%", pct_m4_dups_removed), ")"),
+        paste0(comma(n_dups_removed), " of ", comma(n_before_dedup), " (", sprintf("%.2f%%", pct_dups_removed), ")"),
         "Weather_Category (5 Core Weather Categories)",
         input$p2_ts_metric,
         input$p2_weather_metric,
@@ -3085,7 +3865,7 @@ server <- function(input, output, session) {
     
     list(
       Page_Status             = audit_checks,
-      M4_Deduplication_Audit  = m4_dedup_audit_tbl,
+      Deduplication_Audit     = dedup_audit_tbl,
       Monthly_Weather_CIs     = monthly_weather_ci,
       Time_Series_CIs         = monthly_time_series_ci,
       Weather_Binomial_CIs    = weather_binomial_ci,
@@ -3264,11 +4044,28 @@ server <- function(input, output, session) {
       )
   })
   
+  # Dynamic Finding Headline for Page 3 Map
   output$p3_map_title <- renderText({
     if (input$p3_county == "ALL_VA") {
-      "Where Are Severe Crashes Most Concentrated Across Virginia? (Click a Locality to Zoom In)"
+      df <- p3_statewide_county_rates() %>% filter(qualifies_rate)
+      if (nrow(df) == 0) {
+        return("Virginia Severe Crash Share Map (Click Any Locality to Zoom In)")
+      }
+      c1 <- df %>% slice(1)
+      paste0(
+        c1$census_name, " Records Virginia's Highest Severe Crash Share at ",
+        percent(c1$severe_rate, accuracy = 0.1), " (Click Any Locality to Zoom In)"
+      )
     } else {
-      paste0("Priority Road Corridors in ", input$p3_county, ": Top 30 Severe Crash Zones (~1 km)")
+      z <- p3_street_zone_summary()
+      if (nrow(z) == 0) {
+        return(paste0("Priority Road Corridors in ", input$p3_county, ": Top 30 Severe Crash Zones (~1 km)"))
+      }
+      z1 <- z %>% slice(1)
+      paste0(
+        z1$Street, " Records the Most Severe Crashes in ", input$p3_county, " (",
+        comma(z1$severe_accidents), " Severe | ", percent(z1$severe_rate, accuracy = 0.1), " Share)"
+      )
     }
   })
   
@@ -3278,7 +4075,7 @@ server <- function(input, output, session) {
     } else {
       paste0(
         "Showing the Top 30 localized (~1 km) street zones in ", input$p3_county,
-        " (M4 deduplicated). Circle color = Severe Crash Count; Circle size = Total Crashes in zone. Click 'Zoom Out to Full Virginia Map' to return."
+        " (deduplicated). Circle color = Severe Crash Count; Circle size = Total Crashes in zone. Click 'Zoom Out to Full Virginia Map' to return."
       )
     }
   })
@@ -3458,7 +4255,7 @@ server <- function(input, output, session) {
       c1 <- df %>% slice(1)
       c2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
       msg <- paste0(
-        "Statewide Virginia Severe Crash Share Map (M4 deduplicated; localities with at least 20 crashes). ",
+        "Statewide Virginia Severe Crash Share Map (deduplicated; localities with at least 20 crashes). ",
         "Highest severe crash share is in ", c1$census_name, " at ", percent(c1$severe_rate, 0.1),
         " (", comma(c1$severe_accidents), " severe out of ", comma(c1$total_accidents), " total crashes). ",
         if (!is.null(c2)) paste0("Second highest is ", c2$census_name, " at ", percent(c2$severe_rate, 0.1), ".") else ""
@@ -3470,7 +4267,7 @@ server <- function(input, output, session) {
       z1 <- df %>% slice(1)
       z2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
       msg <- paste0(
-        "Corridor hotspot summary for ", input$p3_county, " (M4 deduplicated). ",
+        "Corridor hotspot summary for ", input$p3_county, " (deduplicated). ",
         "Top priority street zone is ", z1$Street_Zone, " with ",
         comma(z1$severe_accidents), " severe crashes out of ", comma(z1$total_accidents),
         " total crashes (", percent(z1$severe_rate, 0.1), " severe share). ",
@@ -3497,7 +4294,7 @@ server <- function(input, output, session) {
         rownames = FALSE,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: bold; color: #0F2042;",
-          "Statewide Locality Severe Crash Share Table (M4 Deduplicated, with Simultaneous 95% CIs)"
+          "Statewide Locality Severe Crash Share Table (Deduplicated, with Simultaneous 95% CIs)"
         ),
         colnames = c(
           "Locality", "Total Crashes", "Severe Crashes",
@@ -3522,7 +4319,7 @@ server <- function(input, output, session) {
         rownames = FALSE,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: bold; color: #0F2042;",
-          paste0("Priority Street Corridor Table for ", input$p3_county, " (M4 Deduplicated, with Simultaneous 95% CIs)")
+          paste0("Priority Street Corridor Table for ", input$p3_county, " (Deduplicated, with Simultaneous 95% CIs)")
         ),
         colnames = c(
           "Street & Localized Zone (~1 km)", "Severe Crashes", "Total Crashes",
