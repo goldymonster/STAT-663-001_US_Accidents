@@ -2718,17 +2718,18 @@ server <- function(input, output, session) {
         }
       )
     
-    p <- ggplot(plot_df, aes(x = month_year, y = .data[[y_col]], color = census_name, fill = census_name, group = census_name))
+    p <- ggplot(plot_df, aes(x = month_year, y = .data[[y_col]], color = census_name, group = census_name))
     
     # Show shaded variability band ONLY when 1 locality is selected
     if (n_locs == 1) {
       if (is_rate) {
-        p <- p + geom_ribbon(aes(ymin = rate_low, ymax = rate_high), alpha = 0.24, color = NA)
+        p <- p + geom_ribbon(aes(ymin = rate_low, ymax = rate_high, fill = census_name), alpha = 0.24, color = NA)
       } else if (is_count) {
-        p <- p + geom_ribbon(aes(ymin = pois_low, ymax = pois_high), alpha = 0.24, color = NA)
+        p <- p + geom_ribbon(aes(ymin = pois_low, ymax = pois_high, fill = census_name), alpha = 0.24, color = NA)
       } else {
-        p <- p + geom_ribbon(aes(ymin = ratio_low, ymax = ratio_high), alpha = 0.24, color = NA)
+        p <- p + geom_ribbon(aes(ymin = ratio_low, ymax = ratio_high, fill = census_name), alpha = 0.24, color = NA)
       }
+      p <- p + scale_fill_manual(values = col_map, breaks = locs, guide = "none")
     }
     
     # Draw lines: if a locality exceeds >1/2 of the horizon, emphasize it in a bolder thicker line on top
@@ -2842,8 +2843,7 @@ server <- function(input, output, session) {
     
     p <- p +
       scale_color_manual(values = col_map, breaks = locs) +
-      scale_fill_manual(values = col_map, breaks = locs) +
-      scale_shape_manual(values = shp_map, breaks = locs) +
+      scale_shape_manual(values = shp_map, breaks = locs, guide = "none") +
       scale_x_datetime(date_labels = "%b %Y", date_breaks = "6 months") +
       labs(x = "Month", y = y_lab, color = NULL, fill = NULL, shape = NULL) +
       theme_minimal(base_size = base_sz) +
@@ -2854,6 +2854,36 @@ server <- function(input, output, session) {
         displayModeBar = TRUE,
         displaylogo = FALSE
       )
+    
+    # Keep only line-color legend items (one per locality); suppress separate symbol legend entries
+    seen_legend_locs <- character(0)
+    for (i in seq_along(plt$x$data)) {
+      tr      <- plt$x$data[[i]]
+      tr_mode <- if (!is.null(tr$mode)) tr$mode else ""
+      raw_nm  <- if (!is.null(tr$name)) as.character(tr$name) else ""
+      
+      matched_loc <- locs[locs == raw_nm]
+      if (length(matched_loc) == 0 && nzchar(raw_nm)) {
+        inner_nm    <- sub("^\\((.*)\\)$", "\\1", raw_nm)
+        first_part  <- sub(",.*$", "", inner_nm)
+        matched_loc <- locs[locs == first_part]
+      }
+      
+      if (length(matched_loc) == 1) {
+        loc_nm <- matched_loc[1]
+        plt$x$data[[i]]$name        <- loc_nm
+        plt$x$data[[i]]$legendgroup <- loc_nm
+        plt$x$data[[i]]$legendrank  <- match(loc_nm, locs)
+        if (identical(tr_mode, "lines") && !(loc_nm %in% seen_legend_locs)) {
+          plt$x$data[[i]]$showlegend <- TRUE
+          seen_legend_locs <- c(seen_legend_locs, loc_nm)
+        } else {
+          plt$x$data[[i]]$showlegend <- FALSE
+        }
+      } else {
+        plt$x$data[[i]]$showlegend <- FALSE
+      }
+    }
     
     if (n_locs == 1) {
       plt <- plt %>% layout(showlegend = FALSE)
