@@ -541,39 +541,39 @@ ui <- page_navbar(
       m4_dedup_note
     )
   ),
-    # Data Coverage, Freshness & Artifact Version History
-    tags$div(
-      class = "bg-light border-bottom px-3 py-2 small text-muted",
-      role = "region",
-      `aria-label` = "Data Coverage and Dashboard Version History",
-      
-      bs_icon("calendar-check", class = "text-primary"),
-      " ",
-      
-      tags$strong("Data Coverage & Freshness: "),
-      
-      paste0(
-        "Traffic accident records cover ",
-        format(data_start_date, "%B %d, %Y"),
-        " through ",
-        format(data_end_date, "%B %d, %Y"),
-        ". The dataset represents the 2016–2023 collection period. "
-      ),
-      
-      tags$br(),
-      
-      bs_icon("clock-history", class = "text-primary"),
-      " ",
-      
-      tags$strong("Dashboard Version History: "),
-      
-      paste0(
-        "Version ", dashboard_version,
-        " | Last dashboard update: ",
-        format(dashboard_last_updated, "%B %d, %Y"),
-        " | R Environment: ",
-        dashboard_r_version
-      )
+  # Data Coverage, Freshness & Artifact Version History
+  tags$div(
+    class = "bg-light border-bottom px-3 py-2 small text-muted",
+    role = "region",
+    `aria-label` = "Data Coverage and Dashboard Version History",
+    
+    bs_icon("calendar-check", class = "text-primary"),
+    " ",
+    
+    tags$strong("Data Coverage & Freshness: "),
+    
+    paste0(
+      "Traffic accident records cover ",
+      format(data_start_date, "%B %d, %Y"),
+      " through ",
+      format(data_end_date, "%B %d, %Y"),
+      ". The dataset represents the 2016–2023 collection period. "
+    ),
+    
+    tags$br(),
+    
+    bs_icon("clock-history", class = "text-primary"),
+    " ",
+    
+    tags$strong("Dashboard Version History: "),
+    
+    paste0(
+      "Version ", dashboard_version,
+      " | Last dashboard update: ",
+      format(dashboard_last_updated, "%B %d, %Y"),
+      " | R Environment: ",
+      dashboard_r_version
+    )
     
   ),
   
@@ -1847,7 +1847,12 @@ server <- function(input, output, session) {
     
     unit_word <- ifelse(is_monthly, "months", "crashes")
     range_lbl <- ifelse(is_monthly, "Time-Adjusted Likely Range (Sim. 95% CI, ", "Likely Range (Sim. 95% CI, ")
+    group_lbl <- if (is_monthly) "Locality: " else "Weather Condition: "
     base_sz   <- ifelse(isTRUE(input$a11y_high_contrast), 14, 12)
+    
+    fmt_ci_val <- function(x) {
+      if (is_pct) percent(x, accuracy = 0.1) else as.character(round(x, 2))
+    }
     
     df <- df %>%
       mutate(
@@ -1857,11 +1862,11 @@ server <- function(input, output, session) {
           ""
         },
         hover_txt = paste0(
-          "<b>Locality: ", census_name, "</b><br>",
-          "Point Estimate (Average): ", ifelse(is_pct, percent(Mean_Est, 0.1), round(Mean_Est, 2)), "<br>",
+          "<b>", group_lbl, Group, "</b><br>",
+          "Point Estimate (Average): ", fmt_ci_val(Mean_Est), "<br>",
           range_lbl, percent(conf_level, 0.01), "): [",
-          ifelse(is_pct, percent(CI_Lower, 0.1), round(CI_Lower, 2)), ", ",
-          ifelse(is_pct, percent(CI_Upper, 0.1), round(CI_Upper, 2)), "]<br>",
+          fmt_ci_val(CI_Lower), ", ",
+          fmt_ci_val(CI_Upper), "]<br>",
           "Observed (n): ", comma(N_Units), " ", unit_word,
           eff_line,
           " | Comparisons (m): ", m_comparisons
@@ -2723,6 +2728,10 @@ server <- function(input, output, session) {
       "Monthly Avg Severe Crashes per 100k Residents (Mean ± Time-Adjusted Sim. 95% CI)"
     )
     
+    fmt_ci_val <- function(x) {
+      if (is_pct) percent(x, accuracy = 0.1) else as.character(round(x, 2))
+    }
+    
     cat_order <- df %>%
       group_by(Group) %>%
       summarise(ord_val = mean(Mean_Est, na.rm = TRUE), .groups = "drop") %>%
@@ -2744,10 +2753,10 @@ server <- function(input, output, session) {
           "<b>", census_name, " — ", Group, "</b><br>",
           "Qualifying Months (n): ", N_Units,
           " (Effective Independent Months: ~", round(Eff_Months, 1), ")<br>",
-          "Monthly Average (Mean): ", ifelse(is_pct, percent(Mean_Est, 0.1), round(Mean_Est, 2)), "<br>",
+          "Monthly Average (Mean): ", fmt_ci_val(Mean_Est), "<br>",
           "Time-Adjusted Likely Range (Sim. 95% CI, ", percent(conf_level, 0.01), "): [",
-          ifelse(is_pct, percent(CI_Lower, 0.1), round(CI_Lower, 2)), ", ",
-          ifelse(is_pct, percent(CI_Upper, 0.1), round(CI_Upper, 2)), "]"
+          fmt_ci_val(CI_Lower), ", ",
+          fmt_ci_val(CI_Upper), "]"
         )
       )
     
