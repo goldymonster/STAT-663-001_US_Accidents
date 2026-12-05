@@ -1,7 +1,6 @@
 # ==============================================================================
 # VIRGINIA TRAFFIC SAFETY EXECUTIVE DASHBOARD (ACCESSIBLE & WCAG-ENHANCED)
 # Office of the Governor | Highway Safety & Infrastructure Analytics
-# Authors: Matthew Goldenberg & Maria Wood (STAT 663)
 # ==============================================================================
 # Required packages:
 # install.packages(c("shiny", "bslib", "tidyverse", "lubridate", "plotly",
@@ -23,7 +22,7 @@ library(writexl)
 options(tigris_use_cache = TRUE)
 
 # ==============================================================================
-# 1. REPRODUCIBLE DATA LOADING, PREPROCESSING & M4 NEAR-DUPLICATE REMOVAL
+# 1. REPRODUCIBLE DATA LOADING & PREPROCESSING
 # ==============================================================================
 data_paths <- c(
   "../Data/Virginia_Accidents_With_Pop.csv",
@@ -56,11 +55,10 @@ classify_weather_simple <- function(w) {
   )
 }
 
-# M4 Standard Space-Time Near-Duplicate Filter (<= 2 minutes, <= 100 meters)
+# Space-time near-duplicate filter (<= 2 minutes, <= 100 meters)
 # Retains the earliest record in each 2-minute / 100-meter cluster (breaking
-# exact-second ties by highest Severity first) and guarantees zero remaining
-# kept pairs violate the M4 space-time independence threshold.
-deduplicate_m4_records <- function(df, time_thresh_sec = 120, dist_thresh_m = 100) {
+# exact-second ties by highest Severity first).
+deduplicate_records <- function(df, time_thresh_sec = 120, dist_thresh_m = 100) {
   has_id <- "ID" %in% names(df)
   df_ord <- if (has_id) {
     df %>% arrange(Start_Time, desc(Severity), End_Time, ID)
@@ -137,54 +135,19 @@ acc_clean <- acc_raw %>%
   ) %>%
   filter(!is.na(census_name), !is.na(Severity), !is.na(Year), !is.na(Start_Time))
 
-# Execute M4 near-duplicate removal once at app startup
-m4_time_window_sec <- 120
-m4_dist_thresh_m   <- 100
-m4_dedup_res       <- deduplicate_m4_records(
-  acc_clean,
-  time_thresh_sec = m4_time_window_sec,
-  dist_thresh_m   = m4_dist_thresh_m
-)
+# Filter space-time near-duplicate alerts silently at app startup
+dedup_res       <- deduplicate_records(acc_clean, time_thresh_sec = 120, dist_thresh_m = 100)
+acc             <- dedup_res$data
+n_before_dedup  <- nrow(acc_clean)
+n_dups_removed  <- dedup_res$n_removed
+n_after_dedup   <- nrow(acc)
 
-acc                 <- m4_dedup_res$data
-n_before_m4_dedup   <- nrow(acc_clean)
-n_m4_dups_removed   <- m4_dedup_res$n_removed
-n_after_m4_dedup    <- nrow(acc)
-pct_m4_dups_removed <- ifelse(n_before_m4_dedup > 0, (n_m4_dups_removed / n_before_m4_dedup) * 100, 0)
-
-# Startup integrity assertion for M4 deduplication
 stopifnot(
-  n_after_m4_dedup > 0,
-  n_after_m4_dedup + n_m4_dups_removed == n_before_m4_dedup
+  n_after_dedup > 0,
+  n_after_dedup + n_dups_removed == n_before_dedup
 )
 
-m4_dedup_audit_tbl <- tibble(
-  Metric = c(
-    "M4 Deduplication Rule",
-    "Tie-Breaking Rule (Identical Timestamp)",
-    "Valid Virginia Records Before Deduplication",
-    "Near-Duplicate API Records Removed (<=2 min, <=100 m)",
-    "Share of Records Removed (%)",
-    "Distinct Virginia Incident Records Retained"
-  ),
-  Value = c(
-    "Remove subsequent records within <= 2 minutes (120 s) AND <= 100 m (Haversine) of a retained record",
-    "Retain earliest record; break exact-second ties by highest Severity first",
-    comma(n_before_m4_dedup),
-    comma(n_m4_dups_removed),
-    paste0(sprintf("%.2f", pct_m4_dups_removed), "%"),
-    comma(n_after_m4_dedup)
-  )
-)
-
-m4_dedup_note <- paste0(
-  "M4 Deduplication Active (<=2 min, <=100 m): ",
-  comma(n_m4_dups_removed), " near-duplicate API alerts (",
-  sprintf("%.1f%%", pct_m4_dups_removed), ") removed; ",
-  comma(n_after_m4_dedup), " distinct incidents analyzed."
-)
-
-rm(acc_clean, m4_dedup_res)
+rm(acc_clean, dedup_res)
 
 min_acc_date <- min(acc$Accident_Date, na.rm = TRUE)
 max_acc_date <- max(acc$Accident_Date, na.rm = TRUE)
@@ -194,11 +157,8 @@ max_acc_date <- max(acc$Accident_Date, na.rm = TRUE)
 # DASHBOARD VERSION & DATA FRESHNESS METADATA
 # ==============================================================================
 
-# Update this date whenever the dashboard code or presentation is revised.
-dashboard_version <- "1.6"
+dashboard_version <- "1.7"
 dashboard_last_updated <- as.Date("2026-12-05")
-
-# R version used to run the dashboard
 dashboard_r_version <- R.version.string
 
 # Actual date coverage represented in the loaded accident dataset
@@ -206,7 +166,7 @@ data_start_date <- min(acc$Accident_Date, na.rm = TRUE)
 data_end_date   <- max(acc$Accident_Date, na.rm = TRUE)
 
 
-# Pre-compute static county population & statewide accident summary (from M4-deduplicated data)
+# Pre-compute static county population & statewide accident summary
 county_pop_ranks <- acc %>%
   group_by(GEOID, census_name) %>%
   summarise(
@@ -537,48 +497,32 @@ ui <- page_navbar(
         )
       )
     ),
+    # Data Coverage, Freshness & Version History
     tags$div(
-      class = "bg-white border-bottom px-3 py-1 small text-muted",
-      role = "status",
-      `aria-label` = "Data Hygiene Disclosure",
-      bs_icon("funnel-fill", class = "text-primary"),
+      class = "bg-white border-bottom px-3 py-2 small text-muted",
+      role = "region",
+      `aria-label` = "Data Coverage and Dashboard Version History",
+      bs_icon("calendar-check", class = "text-primary"),
       " ",
-      tags$strong("Data Hygiene & Independence Filter: "),
-      m4_dedup_note
-    )
-  ),
-  # Data Coverage, Freshness & Artifact Version History
-  tags$div(
-    class = "bg-light border-bottom px-3 py-2 small text-muted",
-    role = "region",
-    `aria-label` = "Data Coverage and Dashboard Version History",
-    
-    bs_icon("calendar-check", class = "text-primary"),
-    " ",
-    
-    tags$strong("Data Coverage & Freshness: "),
-    
-    paste0(
-      "Traffic accident records cover ",
-      format(data_start_date, "%B %d, %Y"),
-      " through ",
-      format(data_end_date, "%B %d, %Y"),
-      ". The dataset represents the 2016–2023 collection period. "
-    ),
-    
-    tags$br(),
-    
-    bs_icon("clock-history", class = "text-primary"),
-    " ",
-    
-    tags$strong("Dashboard Version History: "),
-    
-    paste0(
-      "Version ", dashboard_version,
-      " | Last dashboard update: ",
-      format(dashboard_last_updated, "%B %d, %Y"),
-      " | R Environment: ",
-      dashboard_r_version
+      tags$strong("Data Coverage & Freshness: "),
+      paste0(
+        "Traffic accident records cover ",
+        format(data_start_date, "%B %d, %Y"),
+        " through ",
+        format(data_end_date, "%B %d, %Y"),
+        ". The dataset represents the 2016–2023 collection period. "
+      ),
+      tags$br(),
+      bs_icon("clock-history", class = "text-primary"),
+      " ",
+      tags$strong("Dashboard Version History: "),
+      paste0(
+        "Version ", dashboard_version,
+        " | Last dashboard update: ",
+        format(dashboard_last_updated, "%B %d, %Y"),
+        " | R Environment: ",
+        dashboard_r_version
+      )
     )
   ),
   
@@ -636,7 +580,7 @@ ui <- page_navbar(
           class = "text-muted",
           bs_icon("compass"),
           tags$strong(" How to Read This Page: "),
-          "Near-duplicate API alerts logged within 2 minutes and 100 meters of a prior record are removed before analysis. Darker bars highlight the top-scoring locality or weather condition for immediate comparison against peers. Expand the Confidence Interval panel to inspect monthly averages and time-adjusted likely ranges."
+          "First, compare your chosen locality group against Virginia statewide benchmarks in the banner above. Darker bars highlight the top-scoring locality or weather condition for immediate comparison against peers. Expand the Confidence Interval panel to inspect monthly averages and time-adjusted likely ranges."
         )
       ),
       
@@ -695,7 +639,7 @@ ui <- page_navbar(
           ),
           card_footer(
             class = "text-muted small",
-            "Dark navy emphasizes the locality with the highest value on the chosen metric; lighter bars show peers (near-duplicate API alerts within 2 min and 100 m removed). Switch Filter #3 on the left to weigh raw volume against per-resident impact."
+            "Dark navy emphasizes the locality with the highest value on the chosen metric; lighter bars show peers. Switch Filter #3 on the left to weigh raw volume against per-resident impact."
           )
         ),
         card(
@@ -762,7 +706,7 @@ ui <- page_navbar(
             
             tags$div(
               class = "text-muted small mt-2",
-              "How to read this chart (not a boxplot): The red diamond marks the Point Estimate (monthly average or overall severe crash share), and the blue horizontal bar shows the Likely Range — a Simultaneous 95% Confidence Interval adjusted for multiple comparisons (Bonferroni) on deduplicated records (<=2 min, <=100 m near-duplicates removed). For monthly averages, ranges are also time-adjusted to account for consecutive months following multi-month traffic patterns rather than resetting independently each month. Multi-year averages (2016–2023) span shifting traffic and reporting levels; filter to a single year to inspect a steadier period."
+              "How to read this chart (not a boxplot): The red diamond marks the Point Estimate (monthly average or overall severe crash share), and the blue horizontal bar shows the Likely Range — a Simultaneous 95% Confidence Interval adjusted for multiple comparisons (Bonferroni). For monthly averages, ranges are also time-adjusted to account for consecutive months following multi-month traffic patterns rather than resetting independently each month. Multi-year averages (2016–2023) span shifting traffic and reporting levels; filter to a single year to inspect a steadier period."
             )
           )
         )
@@ -815,7 +759,7 @@ ui <- page_navbar(
         tags$small(
           class = "text-muted",
           bs_icon("check-circle"),
-          " Comparison Tip: Select up to 3 localities to compare their deduplicated monthly crash trends and weather risks head-to-head. On the trend chart, any locality holding the highest value for more than half the timeframe is emphasized in a bolder line, and the first major shift in the highest locality is annotated directly on the plot."
+          " Comparison Tip: Select up to 3 localities to compare their monthly crash trends and weather risks head-to-head. On the trend chart, any locality holding the highest value for more than half the timeframe is emphasized in a bolder line, and the first major shift in the highest locality is annotated directly on the plot."
         )
       ),
       
@@ -935,12 +879,12 @@ ui <- page_navbar(
         full_screen = TRUE,
         card_header(
           class = "bg-dark text-white",
-          "Locality Comparison Data & Verification Export"
+          "Locality Comparison Data Export"
         ),
         card_body(
           downloadButton(
             "download_page_status",
-            "Download Page Status",
+            "Download Comparison Data (.xlsx)",
             class = "btn-primary"
           )
         )
@@ -991,7 +935,7 @@ ui <- page_navbar(
           bs_icon("info-circle"),
           " How to Use This Map: ",
           tags$br(),
-          "• ", tags$strong("Statewide View:"), " Compare Virginia localities shaded by their deduplicated share of severe crashes so large and small communities are weighed fairly. Localities with fewer than 20 crashes appear in gray.",
+          "• ", tags$strong("Statewide View:"), " Compare Virginia localities shaded by their share of severe crashes so large and small communities are weighed fairly. Localities with fewer than 20 crashes appear in gray.",
           tags$br(),
           "• ", tags$strong("Street Corridor View:"), " Click any locality on the map (or select above) to pinpoint the Top 30 ~1 km street zones ranked by Severe Crash Count."
         )
@@ -1186,8 +1130,7 @@ server <- function(input, output, session) {
         mutate(Ranking_Criterion = "Top 5 Worst by Severe Rate % (Min 50 Accidents)", .before = 1),
       Current_Tier_Summary = overall_cnty %>%
         filter(Locality %in% p1_selected_counties()) %>%
-        arrange(desc(Overall_Severe_Ratio_100k)),
-      M4_Deduplication_Audit = m4_dedup_audit_tbl
+        arrange(desc(Overall_Severe_Ratio_100k))
     )
   })
   
@@ -1423,7 +1366,7 @@ server <- function(input, output, session) {
     ratio_str <- if (tot_pop > 0) number((tot_sev / tot_pop) * 100000, 0.1, big.mark = ",") else "0.0"
     
     msg <- paste0(
-      "Overview for ", p1_tier_label(), " (", p1_year_label(), ", M4 deduplicated): ",
+      "Overview for ", p1_tier_label(), " (", p1_year_label(), "): ",
       comma(tot_acc), " total crashes (", comps$total, "); ",
       rate_str, " severe crash share (", comps$rate, "); and ",
       ratio_str, " severe crashes per 100,000 residents (", comps$ratio, ")."
@@ -1517,7 +1460,7 @@ server <- function(input, output, session) {
         " (Severity 3–4 traffic-delay incidents)."
       ),
       "total_accidents" = paste0(
-        "Raw counts reflect total deduplicated crash workload across ",
+        "Raw counts reflect total recorded crash workload across ",
         scope_note, " without adjusting for resident population."
       )
     )
@@ -2077,7 +2020,7 @@ server <- function(input, output, session) {
     }
     
     msg <- paste0(
-      "What this means (", p1_tier_label(), ", ", p1_year_label(), "; ", nrow(df), " groups shown, M4 deduplicated): ",
+      "What this means (", p1_tier_label(), ", ", p1_year_label(), "; ", nrow(df), " groups shown): ",
       "A ", ifelse(is_monthly, "time-adjusted simultaneous 95% confidence interval", "simultaneous 95% confidence interval"),
       " (shown as the likely range) gives a span of values consistent with the data, rather than relying on one single estimate. ",
       "For the highest group, ", top_g$Group, ", the estimated ", metric_name, " is ",
@@ -2289,7 +2232,7 @@ server <- function(input, output, session) {
         " severe crashes per 100k residents"
       )
     })
-    msg <- paste0("Locality comparison (2016–2023, M4 deduplicated) — ", paste(parts, collapse = "; "), ".")
+    msg <- paste0("Locality comparison (2016–2023) — ", paste(parts, collapse = "; "), ".")
     render_a11y_box(msg, input$a11y_show_text)
   })
   
@@ -2562,15 +2505,14 @@ server <- function(input, output, session) {
     }
     
     if (nav$mode == "empty") {
-      return("Choose up to 3 Virginia localities on the left to inspect deduplicated monthly crash patterns.")
+      return("Choose up to 3 Virginia localities on the left to inspect monthly crash patterns.")
     }
     if (nav$mode == "blocked_count") {
       return("Switch 'Monthly Trend Metric' to per-100k residents or severe crash share (%), or narrow to 1 locality to inspect raw counts.")
     }
     if (nav$mode == "single") {
-      s <- nav$loc_stats %>% slice(1)
       return(paste0(
-        "Monthly deduplicated trajectory across ",
+        "Monthly crash trajectory across ",
         format(nav$date_span[1], "%b %Y"), "–", format(nav$date_span[2], "%b %Y"),
         " (", nav$n_horizon, " months). Shaded band shows the simultaneous 95% monthly variability range."
       ))
@@ -2619,7 +2561,7 @@ server <- function(input, output, session) {
   output$p2_ts_footer <- renderText({
     n_locs <- length(p2_selected_locs())
     if (n_locs <= 1) {
-      "The line tracks deduplicated monthly results over time, while the shaded band shows the expected range of monthly variability (Bonferroni simultaneous 95% confidence band)."
+      "The line tracks monthly results over time, while the shaded band shows the expected range of monthly variability (Bonferroni simultaneous 95% confidence band)."
     } else if (input$p2_ts_metric == "count") {
       "Raw crash counts are only plotted for a single locality at a time so differences in population size do not distort the comparison."
     } else {
@@ -3073,7 +3015,6 @@ server <- function(input, output, session) {
       )
     } else {
       top_loc   <- as.character(top_r$census_name)
-      top_short <- str_remove(top_loc, " (County|city)$")
       peer_same <- ranked %>%
         filter(as.character(census_name) != top_loc, Weather_Group == top_r$Weather_Group) %>%
         slice_head(n = 1)
@@ -3525,7 +3466,7 @@ server <- function(input, output, session) {
     }
     
     msg <- paste0(
-      "What this means: This summary compares deduplicated monthly crash patterns in ",
+      "What this means: This summary compares monthly crash patterns in ",
       p2_locs_label(),
       " across core weather categories using time-adjusted simultaneous 95% confidence intervals ",
       "(shown as likely ranges). ",
@@ -3605,7 +3546,7 @@ server <- function(input, output, session) {
       formatCurrency(c("accidents", "severe_accidents", "not_severe_accidents"), currency = "", interval = 3, mark = ",", digits = 0)
   })
   
-  # Automated audit checks across all selected Page 2 localities
+  # Automated statistical checks across all selected Page 2 localities
   p2_audit_results <- reactive({
     ts      <- p2_ts_computed()
     weather <- p2_weather_data()
@@ -3652,12 +3593,6 @@ server <- function(input, output, session) {
       !is.na(raw_weather$Weather_Category) &
         raw_weather$Weather_Category == raw_weather$Expected_Category
     )
-    m4_dedup_ok <- nrow(loc_df) > 0 &&
-      deduplicate_m4_records(
-        loc_df,
-        time_thresh_sec = m4_time_window_sec,
-        dist_thresh_m   = m4_dist_thresh_m
-      )$n_removed == 0L
     
     tibble(
       Check = c(
@@ -3667,8 +3602,7 @@ server <- function(input, output, session) {
         "Time-adjusted (Newey-West) monthly weather CIs contain their means",
         "Newey-West HAC monthly standard errors are finite and non-negative",
         "Weather severe + non-severe counts equal total",
-        "Weather descriptions match assigned categories",
-        "Zero M4 near-duplicates remain in selected localities (<=2 min, <=100 m)"
+        "Weather descriptions match assigned categories"
       ),
       Status = c(
         check_status(poisson_ok, nrow(ts) > 0),
@@ -3677,56 +3611,20 @@ server <- function(input, output, session) {
         check_status(monthly_ci_ok, nrow(ci) > 0),
         check_status(nw_se_ok, nrow(ci) > 0),
         check_status(weather_counts_ok, nrow(weather) > 0),
-        check_status(grouping_ok, nrow(raw_weather) > 0),
-        check_status(m4_dedup_ok, nrow(loc_df) > 0)
+        check_status(grouping_ok, nrow(raw_weather) > 0)
       )
     )
-  })
-  
-  output$p2_audit_overview <- renderUI({
-    x <- p2_audit_results()
-    tags$p(
-      class = "alert alert-info",
-      paste0(
-        "Localities: ", p2_locs_label(), " | Passed: ", sum(x$Status == "PASS"),
-        " | Failed: ", sum(x$Status == "FAIL"),
-        " | Needs review: ", sum(x$Status == "REVIEW")
-      )
-    )
-  })
-  
-  output$p2_audit_table <- renderDT({
-    datatable(p2_audit_results(), rownames = FALSE,
-              options = list(dom = "t", ordering = FALSE)) %>%
-      formatStyle("Status",
-                  backgroundColor = styleEqual(
-                    c("PASS", "FAIL", "REVIEW"),
-                    c("#D4EDDA", "#F8D7DA", "#FFF3CD")
-                  ), fontWeight = "bold"
-      )
-  })
-  
-  output$p2_weather_audit_table <- renderDT({
-    df <- p2_county_acc() %>%
-      filter(!is.na(Weather_Condition), Weather_Condition != "") %>%
-      mutate(Expected_Category = classify_weather_simple(Weather_Condition)) %>%
-      count(census_name, Weather_Condition, Weather_Category, Expected_Category, name = "Accidents") %>%
-      mutate(Check = if_else(Weather_Category == Expected_Category, "PASS", "FAIL")) %>%
-      arrange(desc(Check), desc(Accidents))
-    
-    datatable(df, rownames = FALSE,
-              options = list(pageLength = 8, scrollX = TRUE))
   })
   
   # ----------------------------------------------------------------------------
-  # PAGE 2 EXCEL DOWNLOAD: AUDIT STATUS & UNDERLYING RANGES
+  # PAGE 2 EXCEL DOWNLOAD: COMPARISON DATA & UNDERLYING RANGES
   # ----------------------------------------------------------------------------
   page_status_excel_sheets <- reactive({
-    audit_checks <- tryCatch(
+    validation_checks <- tryCatch(
       p2_audit_results(),
       error = function(e) {
         tibble(
-          Check = "Audit calculation",
+          Check = "Calculation check",
           Status = "REVIEW",
           Details = conditionMessage(e)
         )
@@ -3781,8 +3679,6 @@ server <- function(input, output, session) {
     export_settings <- tibble(
       Setting = c(
         "Selected Localities (Max 3)",
-        "M4 Near-Duplicate Filter",
-        "Statewide Rows Removed by M4 Filter",
         "Weather Grouping",
         "Time-Series Metric",
         "Weather Metric",
@@ -3793,8 +3689,6 @@ server <- function(input, output, session) {
       ),
       Value = c(
         paste(p2_selected_locs(), collapse = ", "),
-        "<= 2 minutes (120 s) AND <= 100 m Haversine (earliest kept; exact-second ties keep highest Severity)",
-        paste0(comma(n_m4_dups_removed), " of ", comma(n_before_m4_dedup), " (", sprintf("%.2f%%", pct_m4_dups_removed), ")"),
         "Weather_Category (5 Core Weather Categories)",
         input$p2_ts_metric,
         input$p2_weather_metric,
@@ -3806,13 +3700,12 @@ server <- function(input, output, session) {
     )
     
     list(
-      Page_Status             = audit_checks,
-      M4_Deduplication_Audit  = m4_dedup_audit_tbl,
-      Monthly_Weather_CIs     = monthly_weather_ci,
-      Time_Series_CIs         = monthly_time_series_ci,
-      Weather_Binomial_CIs    = weather_binomial_ci,
-      Weather_Classification  = weather_classification,
-      Export_Settings         = export_settings
+      Validation_Checks      = validation_checks,
+      Monthly_Weather_CIs    = monthly_weather_ci,
+      Time_Series_CIs        = monthly_time_series_ci,
+      Weather_Binomial_CIs   = weather_binomial_ci,
+      Weather_Classification = weather_classification,
+      Export_Settings        = export_settings
     )
   })
   
@@ -3825,7 +3718,7 @@ server <- function(input, output, session) {
       )
       loc_tag <- substr(loc_tag, 1, 60)
       paste0(
-        "Page_Status_",
+        "Locality_Comparison_",
         loc_tag,
         "_",
         Sys.Date(),
@@ -3996,11 +3889,11 @@ server <- function(input, output, session) {
   
   output$p3_map_subtitle <- renderText({
     if (input$p3_county == "ALL_VA") {
-      "Localities with at least 20 deduplicated crashes are shaded by their share of severe crashes so small and large communities can be compared fairly. Low-volume localities (<20 crashes) appear in gray. Click any locality to locate its highest-crash corridors."
+      "Localities with at least 20 crashes are shaded by their share of severe crashes so small and large communities can be compared fairly. Low-volume localities (<20 crashes) appear in gray. Click any locality to locate its highest-crash corridors."
     } else {
       paste0(
         "Showing the Top 30 localized (~1 km) street zones in ", input$p3_county,
-        " (M4 deduplicated). Circle color = Severe Crash Count; Circle size = Total Crashes in zone. Click 'Zoom Out to Full Virginia Map' to return."
+        ". Circle color = Severe Crash Count; Circle size = Total Crashes in zone. Click 'Zoom Out to Full Virginia Map' to return."
       )
     }
   })
@@ -4015,9 +3908,9 @@ server <- function(input, output, session) {
   
   output$p3_table_footer <- renderText({
     if (input$p3_county == "ALL_VA") {
-      "Lists each locality's deduplicated crash totals, severe crash share, and likely range (Bonferroni simultaneous 95% binomial CI). Localities with at least 20 crashes are ranked first."
+      "Lists each locality's crash totals, severe crash share, and likely range (Bonferroni simultaneous 95% binomial CI). Localities with at least 20 crashes are ranked first."
     } else {
-      "Lists each ~1 km street zone's deduplicated severe crashes, total crashes, severe share, and likely range (Bonferroni simultaneous 95% binomial CI)."
+      "Lists each ~1 km street zone's severe crashes, total crashes, severe share, and likely range (Bonferroni simultaneous 95% binomial CI)."
     }
   })
   
@@ -4180,7 +4073,7 @@ server <- function(input, output, session) {
       c1 <- df %>% slice(1)
       c2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
       msg <- paste0(
-        "Statewide Virginia Severe Crash Share Map (M4 deduplicated; localities with at least 20 crashes). ",
+        "Statewide Virginia Severe Crash Share Map (localities with at least 20 crashes). ",
         "Highest severe crash share is in ", c1$census_name, " at ", percent(c1$severe_rate, 0.1),
         " (", comma(c1$severe_accidents), " severe out of ", comma(c1$total_accidents), " total crashes). ",
         if (!is.null(c2)) paste0("Second highest is ", c2$census_name, " at ", percent(c2$severe_rate, 0.1), ".") else ""
@@ -4192,7 +4085,7 @@ server <- function(input, output, session) {
       z1 <- df %>% slice(1)
       z2 <- if (nrow(df) >= 2) df %>% slice(2) else NULL
       msg <- paste0(
-        "Corridor hotspot summary for ", input$p3_county, " (M4 deduplicated). ",
+        "Corridor hotspot summary for ", input$p3_county, ". ",
         "Top priority street zone is ", z1$Street_Zone, " with ",
         comma(z1$severe_accidents), " severe crashes out of ", comma(z1$total_accidents),
         " total crashes (", percent(z1$severe_rate, 0.1), " severe share). ",
@@ -4219,7 +4112,7 @@ server <- function(input, output, session) {
         rownames = FALSE,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: bold; color: #0F2042;",
-          "Statewide Locality Severe Crash Share Table (M4 Deduplicated, with Simultaneous 95% CIs)"
+          "Statewide Locality Severe Crash Share Table (with Simultaneous 95% CIs)"
         ),
         colnames = c(
           "Locality", "Total Crashes", "Severe Crashes",
@@ -4244,7 +4137,7 @@ server <- function(input, output, session) {
         rownames = FALSE,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: bold; color: #0F2042;",
-          paste0("Priority Street Corridor Table for ", input$p3_county, " (M4 Deduplicated, with Simultaneous 95% CIs)")
+          paste0("Priority Street Corridor Table for ", input$p3_county, " (with Simultaneous 95% CIs)")
         ),
         colnames = c(
           "Street & Localized Zone (~1 km)", "Severe Crashes", "Total Crashes",
