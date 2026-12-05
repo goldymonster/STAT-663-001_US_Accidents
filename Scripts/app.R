@@ -189,6 +189,23 @@ rm(acc_clean, m4_dedup_res)
 min_acc_date <- min(acc$Accident_Date, na.rm = TRUE)
 max_acc_date <- max(acc$Accident_Date, na.rm = TRUE)
 
+
+# ==============================================================================
+# DASHBOARD VERSION & DATA FRESHNESS METADATA
+# ==============================================================================
+
+# Update this date whenever the dashboard code or presentation is revised.
+dashboard_version <- "1.1"
+dashboard_last_updated <- as.Date("2026-12-05")
+
+# R version used to run the dashboard
+dashboard_r_version <- R.version.string
+
+# Actual date coverage represented in the loaded accident dataset
+data_start_date <- min(acc$Accident_Date, na.rm = TRUE)
+data_end_date   <- max(acc$Accident_Date, na.rm = TRUE)
+
+
 # Pre-compute static county population & statewide accident summary (from M4-deduplicated data)
 county_pop_ranks <- acc %>%
   group_by(GEOID, census_name) %>%
@@ -523,6 +540,41 @@ ui <- page_navbar(
       tags$strong("Data Hygiene & Independence Filter: "),
       m4_dedup_note
     )
+  ),
+    # Data Coverage, Freshness & Artifact Version History
+    tags$div(
+      class = "bg-light border-bottom px-3 py-2 small text-muted",
+      role = "region",
+      `aria-label` = "Data Coverage and Dashboard Version History",
+      
+      bs_icon("calendar-check", class = "text-primary"),
+      " ",
+      
+      tags$strong("Data Coverage & Freshness: "),
+      
+      paste0(
+        "Traffic accident records cover ",
+        format(data_start_date, "%B %d, %Y"),
+        " through ",
+        format(data_end_date, "%B %d, %Y"),
+        ". The dataset represents the 2016–2023 collection period. "
+      ),
+      
+      tags$br(),
+      
+      bs_icon("clock-history", class = "text-primary"),
+      " ",
+      
+      tags$strong("Dashboard Version History: "),
+      
+      paste0(
+        "Version ", dashboard_version,
+        " | Last dashboard update: ",
+        format(dashboard_last_updated, "%B %d, %Y"),
+        " | R Environment: ",
+        dashboard_r_version
+      )
+    
   ),
   
   # ============================================================================
@@ -1690,7 +1742,12 @@ server <- function(input, output, session) {
       min_months  = 6
     )
     if (nrow(res) == 0) return(tibble())
-    res %>% arrange(desc(pop))
+    
+    res %>%
+      mutate(
+        census_name = as.character(Group)
+      ) %>%
+      arrange(desc(pop))
   })
   
   # Chart 3 Dynamic Story Title
@@ -1800,7 +1857,7 @@ server <- function(input, output, session) {
           ""
         },
         hover_txt = paste0(
-          "<b>", Group, "</b><br>",
+          "<b>Locality: ", census_name, "</b><br>",
           "Point Estimate (Average): ", ifelse(is_pct, percent(Mean_Est, 0.1), round(Mean_Est, 2)), "<br>",
           range_lbl, percent(conf_level, 0.01), "): [",
           ifelse(is_pct, percent(CI_Lower, 0.1), round(CI_Lower, 2)), ", ",
