@@ -195,7 +195,7 @@ max_acc_date <- max(acc$Accident_Date, na.rm = TRUE)
 # ==============================================================================
 
 # Update this date whenever the dashboard code or presentation is revised.
-dashboard_version <- "1.1"
+dashboard_version <- "1.5"
 dashboard_last_updated <- as.Date("2026-12-05")
 
 # R version used to run the dashboard
