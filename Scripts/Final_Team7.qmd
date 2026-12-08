@@ -1,0 +1,189 @@
+---
+title: "Virginia Severe Traffic Accidents: Final Studio Report"
+subtitle: "STAT 663: Faithful Graphics — Team 7"
+author:
+  - "Matthew Goldenberg"
+  - "Maria Wood"
+date: "December 2026"
+format:
+  pdf:
+    documentclass: article
+    geometry:
+      - margin=0.85in
+    fontsize: 10.5pt
+    linestretch: 1.25
+    fig-pos: "H"
+    colorlinks: true
+    indent: true
+    include-in-header:
+      text: |
+        \setlength{\parindent}{0.5in}
+        \makeatletter
+        \let\@afterindentfalse\@afterindenttrue
+        \@afterindenttrue
+        \makeatother
+  docx:
+    toc: false
+  html:
+    theme: cosmo
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+## Research Question and the Decision It Serves
+
+Our project focuses on identifying where severe traffic accidents occur most frequently throughout Virginia and understanding what factors may be associated with those accidents. Our main research question is: Which five Virginia localities experience the highest frequency of severe traffic accidents over time, which weather conditions are most strongly related to these severe accidents within each locality, and where are Virginia’s resources best suited to reduce severe accidents? We chose this question because traffic safety is an important concern for transportation departments, local governments, and public safety officials. Identifying areas with higher numbers of severe accidents can help these decision makers determine where additional investigation and safety resources may be needed. We also wanted to look beyond just the number of accidents. By examining weather conditions and comparing accident counts with population-adjusted rates, we can get a better understanding of the patterns across different localities. The consequence of being wrong is that more burden counties would not receive all the funding they need. Without any information from our artifact, the governor's office and transportation department would continue following previous fiscal cycles. Ultimately, our goal is to provide a tool that helps decision makers identify potential areas of concern and make more informed decisions about where to focus their attention.
+
+## The Data as It Turned Out vs. the M1 Contract
+
+We pulled our accident dataset from a Kaggle dataset consisting of 7.7 million records from the United States (2016-2023). This had accident event data gathered from multiple API calls, as well as location information, severity rating, weather conditions at the accident time, road conditions, and time of day. We filtered the dataset to consist of only accidents in Virginia which led to 303,301 observations. After M1 we reduced the dataset further by filtering out near duplicative values using the following arbitrary rule: within 2 minutes, within 100 meters. This reduced our dataset to 266,119 observations. To better analyze the question in the M1 contract, we constructed the following statistical objects Severe Accidents (consisting of the count of accidents rated a 3 or 4 on the Severity scale), Severe Rate (the count of Severe Accidents over the total accidents in a locality), and Severe Ratio (the count of Severe Accidents over the total population of an area per 100,000 residents). To construct the Severe Ratio, we joined the dataset to 2023 U.S. Census Bureau data to get the population estimates for each locality. These three statistics formed the primary statistical objects used in our dashboard.
+
+Additionally, against the M1 contract we dropped road features from the analysis, collapsed weather categories into 5 core weather categories, and brought back location and time fields. For localities, we felt that localities are granular data, and so we expected a small sample size for each locality. As a result, for the summary page we kept weather conditions as is to serve as an effective summary, but when specifically focused on a comparison against localities in page 2, we felt that we needed to collapse weather categories into 5 core categories so that our confidence intervals had enough of a sample size for each group. We also brought back location and time. In this case, our variability is dependent on how our statistical objects change over time, we found autocorrelation between months when analyzing change over time, so we decided in page 2 to track how our variables differ over time and needed these time variables to successfully make our time series chart (@fig-timeseries). Finally, we dropped road features from the analysis to try to make the dashboard simpler.
+
+![Time Series Chart Comparing Fairfax Virginia to Arlington Virginia](figure1.png){#fig-timeseries width="90%"}
+
+## What Changed Since M1
+
+Per our user testing in M3, plus our concerns about providing VDOT and the governor with an accessible, useful accident tool, we pivoted from the M1 static charts to a dashboard and made organization, question, formatting and communication changes. From user testing, users identified that page 1 was too busy and did not seem like a general summary suitable to answer the question we asked. To address this, we reduced the confidence interval section to an optional button that users of the dashboard could press to see the variability analyzed with confidence intervals. This meant that the primary page served as more of a summary set of bar charts. User testing also identified that the dashboard was too focused on statistics terminology, and so we made sure to add a detailed downloadable definitions dictionary to explain the content in our dashboard. To make the dashboard accessible, we also added a status indicator for the data, colorblind friendly colors for all charts, and a downloadable Excel summary document.
+
+Our question was a major item that changed since M1. When we brainstormed what VDOT or a political leader like our governor would need to see, we brainstormed a more complex dashboard than what our initial question attempted to answer. This meant that our question had to expand. For example, we changed county to locality because Virginia has several important cities that wouldn't be reflected in our initial question where we only specified that we were interested in counties. We also added to our question an emphasis on where Virginia's resources are best suited to reduce severe accidents to better correspond to the map on page 3 of our dashboard and the fact that this map allows you to visually see the hotspots within a locality (@fig-hotspots).
+
+![A map of severe accident hotspots in Fairfax, Virginia.](figure2.png){#fig-hotspots width="85%"}
+
+Finally, because severity can echo assumptions of financial burden or death and injury, we changed the overall objective of the question to focus on how to reduce traffic disruption due to accidents.
+
+## What the Artifact Shows and How to Read It
+
+Our dashboard is organized into three pages, each serving a different purpose. Page one is an overall summary of Virginia’s severe traffic accidents, which allows users to select different population groups and compare their rates or ratios against their peers. Page two allows users to focus on one to three localities and compare how severe accidents change over time. We use a line graph to look at how their measurements change over their time period. Page three provides a geographic view of Virgina, allowing users to see how severe accident rates are distributed across different localities. We use a heat map to show this and use hues to code their intensive quantity; severe rate.
+
+We considered that these rates change over time. Our uncertainty is located in how our rates and ratios change, so we looked at monthly aggregations for confidence intervals as well as the time series chart on page two. Overall, the dashboard is designed to let users move from a statewide overview to individual localities and then explore the geographic distribution of severe accidents.
+
+## Evidence That the Artifact Is Right
+
+The evidence that this dashboard is right can be seen in a series of checks we did that range from confirming data integrity to confirming statistical fidelity. Specifically, when we confirmed statistical fidelity, this helped us ensure that our visuals are honest depictions. For data integrity, we confirmed that the dataset for the dashboard had the same column dimensions and complete Virginia row count as the Kaggle dataset and we confirmed that we had no missing values, valid time stamps, and that severity only contained numbers from 1-4. To ensure these calculations remain accurate dynamically as users filter localities, Page 2 also runs seven automated in-app audit checks (exportable to Excel) that assign a PASS/FAIL status to verify that every Poisson, Binomial, and Newey-West confidence interval contains its point estimate within valid mathematical bounds, that severe and non-severe counts sum to the exact total, and that all raw weather strings map consistently to their assigned weather categories. We also completed a complete join analysis when we joined our data set with the U.S. Census Bureau to pull population data. Not only did we ensure there were no hidden observations dropped when linking these datasets on county names but we also compared this result with the GPS locations provided in the dataset for each accident to make sure that we were not widely misclassifying where accidents were located.
+
+For statistical fidelity, we made sure that all our data was independent observations. For example, a car could run into an accident that has already taken place or cause a new one because they are distracted by an accident already taken place making these accident observations dependent. We adjusted for this by adopting the arbitrary standard of removing near duplicates where near duplicates are defined by same location within 2 minutes of the first accident. We also found that the monthly variance in our chosen statistics had autocorrelation. Both findings led us to use Bonferroni-adjusted simultaneous 95% Newey-West t-confidence intervals to adjust for the number of mean comparisons in each visual and this autocorrelation. This ensured that we had honest comparisons in our confidence intervals displayed in the dashboard.
+
+Finally, these results can be trusted because we also controlled statistically for the Simpson's paradox through making the summary comparisons on page 1 of our dashboard dynamically searchable on population group (@fig-search).
+
+![Population Dynamic Search Feature](figure3.png){#fig-search width="90%"}
+
+For example, our statistical object, severe rate means something completely different when you consider a rural population versus an urban center such as Fairfax County. Because severity is defined by length of traffic delay the accident causes, high rates of severe accidents can occur in these rural counties due to less resources in the county to clean up accidents. This could artificially increase those rural rates even if the worst burden is in larger counties. By making this data searchable by population group, we control this paradox, enabling honest comparisons of different localities throughout our entire dashboard.
+
+### What the Evidence Could Not Establish
+
+The evidence cannot establish which of our statistical objects are most important for VDOT and the Governor to pay attention to, should they want to use our dashboard to reduce the delay caused by severe accidents. For example, severe count and rate are extensive and intensive quantities reflecting how many accidents occur in a locality, but they do not adjust for the relative impact these accidents have on a locality. Our severe ratio statistical object does this by dividing severe accidents with population. This uncertainty is visible on page 1 when comparing the top 5 Virginia Counties. In this case, Virginia Beach City and Prince William County switch positions when you change the statistical object from rate to ratio. A reader focusing on both counties may not know which County is worse. Additionally, this dataset does not contain any information on total traffic volume, inclusive of volume driving from another state into Virginia. A ratio developed on that volume instead of population may be a clearer index of burden.
+
+## What the Project Does Not Establish
+
+Although our dashboard provides useful information about severe traffic accidents in Virginia, it's also important to explain what our project does not establish. Our analysis identifies associations between weather conditions and severe accidents, but it does not prove that weather directly causes these accidents. Other factors, like financial or physical burden, may also contribute to accident severity. Having the highest number of severe accidents does not necessarily mean that a locality has the most dangerous roads. Larger localities may naturally experience more accidents because they have more residents and potentially more vehicles on the road.
+
+Also, our dashboard is not designed to predict exactly where future accidents will happen or determine how much funding each locality should receive. Instead, we see this project as a starting point for identifying patterns and areas that may deserve additional attention. If we were to continue this project, we would like to incorporate additional information including injury count and total financial impact. We could also explore predictive modeling and evaluate whether specific safety interventions reduce severe accidents. Ultimately, our project helps identify where severe traffic accidents delays are concentrated and what patterns are associated with them.
+
+{{< pagebreak >}}
+
+::: landscape
+```{=latex}
+\begingroup
+\footnotesize
+```
+
+## Appendix A: AI Contribution Log
+
+### M1–M3: Data Setup, Prototyping, and Initial Dashboard Development
+
+| Task | Tool/Model & Date | AI Contribution | Human Revision | Verification Performed | Residual Concern |
+|------------|------------|------------|------------|------------|------------|
+| Set up GitHub repository | Gemini Pro (10/19/2026) | Provided step-by-step setup instructions. | N/A | N/A | N/A |
+| Corrupt column for schema validation check | Gemini Pro (10/25/2026) | Suggested `dplyr::mutate()` to add a test column. | Executed `mutate()` to build the corrupted-data check. | N/A | Only checks column count, not whether column definitions changed. |
+| Completeness check for VA records & aliases | Gemini Pro (10/25/2026) | Wrote full completeness check handling abbreviations/acronyms. | Copied code into validation script. | N/A | N/A |
+| Monthly severe rate boxplot (Top 10 VA counties) | Microsoft Copilot / GPT-5 (Nov 2026) | Suggested `filter(census_name %in% top10_counties)` over grouped `slice_max()` and supplied sample `ggplot2` boxplot code. | Adapted to dataset structure, variable names, labels, and county ordering. | Verified only top 10 populous counties appeared; confirmed rankings against source data. | AI code may not match dataset schema; all code tested/debugged prior to use. |
+| Foundational code to plot PIs and CIs together | Gemini Pro (11/04/2026) | Provided baseline graphing code for combined intervals. | Adapted to dataset structure, variable names, labels, and county ordering. | Verified top 10 counties and summary rankings against original dataset. | AI code may not match dataset schema; all code tested/debugged prior to use. |
+| Debug aggregation, CI math, and `ggplot2` labels | Google Gemini (11/05/2026) | Caught `NA`/`NaN` from incomplete `complete()`, fixed SE denominator counts (non-missing vs. all rows), and fixed copy-paste label bugs. | Updated `complete()` zero-fills, added `ifelse()` zero-division guards, fixed `n` in `summarize()`, and updated chart labels. | Ran revised R script error-free; verified axes, labels, and non-dropped summary rows. | None; missing months and CIs calculate properly. |
+| 1\. Build initial 3-page Shiny dashboard (`app.R`) | Gemini Pro (11/10/2026) | Combined M1/M2 scripts and outline into a 3-page `bslib` app (summaries, time series/weather, Leaflet map); set 0-crash conditional rates to `NA`; joined by 5-digit GEOID. | Audited in RStudio and flagged 4 major defects for revision (crowded error bars, blank rural maps, exploding Page 2 CIs, uninformative PIs). | Ran `app.R` on `Virginia_Accidents_With_Pop.csv`; verified timestamps, GEOID joins, and reactivity. | Mixed point-estimate bars with error bars and failed on sparse county-weather-month cells. |
+| 2\. Isolate CIs from bar charts & add FWER (5%) | Gemini Pro (11/10/2026) | Removed `geom_errorbar()` from top bar charts, isolated CIs in dedicated panels, and added Bonferroni/Sidak FWER adjustments. | Directed isolating all CIs/PIs into separate panels and enforcing 5% FWER across simultaneous comparisons. | Verified clean top bar charts in Shiny and dynamic $1 - (0.05/m)$ scaling. | Bonferroni is conservative when monthly series are correlated. |
+| 3\. Fix blank Page 3 Leaflet map on rural counties | Gemini Pro (11/10/2026) | Diagnosed `validate(need(...))` blanking map when `<5` crashes/street; restored all 133 VA counties, OSM/Esri tiles, `fitBounds()`, and `min = 1` fallback. | Caught blank rural maps and lost statewide context; requested road map tiles and click-to-zoom. | Clicked urban and rural counties to verify boundaries, context, markers, and road tiles. | Single median GPS point per street compresses long interstates (I-95, I-81). |
+| 4\. Diagnose 0%–100% exploding Page 2 weather CIs | Gemini Pro (11/10/2026) | Confirmed low-df starvation ($N=2$–$3$ months) and 1-crash binary variance; proposed weather grouping and weighted log-odds. | Identified 0%–100% anomaly on rare weather (e.g., Heavy T-Storm/Windy) and diagnosed insufficient active months. | Inspected `N_Units` and CI bounds in Page 2 DT table across counties. | Initial logit continuity correction (+0.5) shifted interval centers (audited in Task 5). |
+| 5\. Fix one-sided CI bug & simplify weather CIs | Gemini Pro (11/10/2026) | Replaced shifted logit math with transparent $\bar{x} \pm t \cdot \text{SE}$ using 5 Core Weather Categories, $\ge 5$ crashes/month, and $\ge 10$ qualifying months. | Spotted asymmetric CIs; rejected black-box transforms for policymaker-readable rules with adequate $n$. | Confirmed symmetric t-intervals centered on point estimates and $n \ge 10$ months in major counties. | Small rural counties trigger fallback thresholds ($\ge 2$ crashes/month, $\ge 3$ months). |
+| 6\. Remove PIs & fix Plotly whisker collisions | Gemini Pro (11/10/2026) | Removed all PI calculations, bars, and table columns; set `geom_errorbar(width = 0)` to stop vertical cap overlap. | Determined PIs lacked policy utility, ordered full removal, and flagged merging whisker caps. | Verified only 95% CIs render in plots/tables without vertical overlap. | Kaggle streaming data retains reporting and sensor coverage biases. |
+| 7\. Create statistical & visual guide (MD & PDF) | Gemini Pro (11/10/2026) | Documented Page 1–2 visuals, formulas, decision utility, and step-by-step derivations (Bonferroni/Sidak, Clopper-Pearson, Garwood, df rules). | Requested explicit notes on where visuals do not serve the decision and zero-prior-knowledge explanations. | Cross-checked all formulas and explanations against `app.R` server logic. | Static PDF must be kept synced with code changes prior to freeze. |
+| 8\. Add accessibility features & sync defaults | Gemini Pro (11/13/2026) | Added Top 5 Excel export, `aria-live="polite"` text summaries, High-Contrast/Large-Print direct labels + diamond points, and DT captions (had a `df_ filtered` typo). | Designed Excel/screen-reader workflow, fixed `df_ filtered` typo, and synced accessibility outputs with locked defaults. | Tested app runtime, audited Excel values against UI, and tested both accessibility toggles across Pages 1–3. | Plotly SVGs and Leaflet canvases limit keyboard/screen-reader panning; mitigated via ARIA summaries, DT tables, and Excel export. |
+| 9\. Standardize FWER adjustment to Bonferroni | Gemini (11/14/2026) | Removed FWER radio buttons on Pages 1–2 and standardized all CI reactives, headers, and audit exports to Bonferroni ($\alpha/m$). | Flagged redundant radio buttons via screenshot and mandated one standard for executive users. | Verified all CI reactives pass `"bonferroni"` and pass Page 2 CI audits. | Slightly conservative when $m$ is large (e.g., 96 months or 30 street zones). |
+| 10\. Lock sample thresholds, weather groups & labels | Gemini (11/14/2026) | Hardcoded sample thresholds ($n \ge 20$ on Page 1; $\ge 5$/month, $\ge 10$ months on Page 2), locked 5 Core Categories, and replaced internal acronyms (`CIPI`, `SARWC`). | Audited UI controls via screenshots, decided fixed defaults, and removed internal code jargon. | Verified `Weather_Category` wiring, rural fallback rules ($\ge 3$ months), and Excel threshold logging. | Rural counties hitting fallback ($\ge 3$ months) produce wider t-intervals. |
+| 11\. Redesign Page 3 GIS map & \~1 km street zones | Gemini (11/14/2026) | Replaced 4 map controls with Year/Date filters, shaded counties by Severe Rate ($\ge 20$ crashes), and replaced street medians with Top 30 \~1 km grid zones. | Defined county specialist workflow, supplied extract/screenshot to diagnose street-median flaws, and chose \~1 km zones, gray dimming (`<20`), and date filters. | Tested against `SmallerExtractVAPop.csv` (9,499 rows); confirmed `<20` dimming and distinct corridor zones (I-66, I-495, I-95). | 0.01° rounding can split an interchange across cells; narrow date ranges can drop counties below 20 crashes. |
+| 12\. Usability feedback, filter decoupling & toggle | Gemini (11/15/2026) | Fixed Filter 3/4 ranking bug, moved CI metric selector to card header, added Counties-Only toggle, locked Plotly zoom, enabled default bar labels, and added VA KPI benchmarks. | Supplied raw tester notes, excluded Linux CLI artifacts, and questioned Filter 3 distorting Filter 4. | Verified Counties-Only filtering and independent Filter 4 ranking against extract data. | +8.5% bar label offset can crowd bar tips on very narrow viewports. |
+| 13\. Fix Plotly cross-row CIs & invisible navbar tabs | Gemini (11/15/2026) | Replaced `geom_errorbar()` with row-indexed `geom_segment()` horizontal bars/caps and added high-contrast navy CSS for inactive tabs. | Captured screenshots of whiskers crossing rows and invisible Tab 2/3 buttons and rejected both regressions. | Inspected rendered Plotly CIs and navbar tabs in RStudio across active/inactive states. | Custom Bootstrap 5 CSS overrides may need adjustment after future `bslib` upgrades. |
+| 14\. Final M3 usability polish & default views | Gemini (11/15/2026) | Locked sidebars (`open = "always"`), removed UI stats jargon, aligned $\ge 20$ filter on Tab 1, kept expand icons visible, added full-segment hover tooltips, and defaulted to All Qualifying Localities. | Reviewed 5 usability gaps and directed "All Qualifying Localities" startup default. | Confirmed aligned Tab 1 sample sets, full-segment hover tooltips, and locked sidebars. | $\ge 20$ filter suppresses 1-for-1 noise, requiring Bottom 5 tier or Tab 2 to inspect very small rural counties. |
+| 15\. Validation table for CIs & weather mapping | ChatGPT (Nov 2026) | Created table for automated validation checks. | Reviewed code to verify check logic. | Confirmed chart values matched validation results. | N/A |
+| 16\. Toggle button to hide/show CI chart | ChatGPT (Nov 2026) | Generated Shiny toggle code to collapse/show CI chart. | Implemented toggle code in dashboard. | Tested locally in Shiny to confirm execution. | N/A *(also logged on M4 tab; deduplicated here)*. |
+
+### M4: Storytelling Refactor, Data Dictionary, and Branch Merge
+
+| Task | Tool/Model & Date | AI Contribution | Human Revision | Verification Performed | Residual Concern |
+|------------|------------|------------|------------|------------|------------|
+| Refactor Page 1 storytelling & upgrade Page 2 to 1–3 locality comparison | Gemini (11/18/2026) | Rewrote titles/labels into finding-titles, added Page 1 VA benchmarks & fixed-weather note, upgraded Page 2 to 1–3 localities with separate weather CI rows, single-locality bands, and plain-English raw-count guardrail. | Directed jargon removal, rejected syncing Page 1 weather chart to Filter #3, requested VA benchmarks & 1–3 locality comparisons, and specified separate CI rows and guardrails. | Audited builds in RStudio across Pages 1–3; tested 1-, 2-, and 3-locality views, single-locality bands, guardrails, tables, and Excel exports. | Plain-language "Likely Range" hides exact adjustment unless Excel is inspected; 3 localities $\times$ 5 weather groups (15 rows) can be dense; Kaggle bias remains. |
+| Create Data & Statistics Dictionary PDF | Gemini (11/20/2026) | Generated PDF dictionary from current Shiny code structure. | Audited for completeness and removed outdated Sidak and legacy CSV references. | Verified edits against active app code. | Assess whether to also link directly to the original Kaggle source data dictionary. |
+| Merge `app.R` & `M4goldapp.R`, integrate dictionary PDF & hybrid labels | Gemini (11/21/2026) | Performed 3-way merge prioritizing `app.R` while integrating Page 1 benchmarks/headlines, Page 2 comparisons/guardrails, and Page 3 corridor labels; regenerated PDF with toolbar button; paired plain-language + statistical CI labels. | Set merge priority (`app.R`), ordered Sidak/legacy CSV cleanup, kept Page 1 "All" default and Plotly mode bars, and requested hybrid narrative + statistical labels. | Static code diffing verified Sidak/CSV removal, UI/server ID wiring, and NA-safe guards (flagged local Shiny/PDF runtime test required). | Must test live with full CSV and ensure PDF sits in `www/` or beside `app.R`; mode bars may sit near Page 2 legends on narrow screens; keep PDF synced. |
+
+### Final Wrap-Up: Statistical Audits and Explanatory Polish
+
+| Task | Tool/Model & Date | AI Contribution | Human Revision | Verification Performed | Residual Concern |
+|------------|------------|------------|------------|------------|------------|
+| Add Newey-West monthly CIs (`app.R`) | Gemini (11/30/2026) | Built standalone autocorrelation audit, then replaced naive monthly SEs with base-R Newey-West HAC SEs and "Time-Adjusted Likely Range" labels across Pages 1–2 and exports. | Kept autocorrelation test in a separate script; removed "Newey-West/HAC" jargon from main UI after reviewing math. | Ran standalone ACF/Ljung-Box script (IID & AR(1) controls passed) and verified `app.R` wiring. | Multi-year drift through Lag 12 in major counties means 2016–2023 averages span shifting levels (single-year filter advised). |
+| Add M4 near-duplicate filter (`app.R`) | Gemini (11/30/2026) | Built space-time duplicate audit and startup filter ($\le 2$ min, $\le 100$ m) removing 37,182 near-duplicates (303,301 to 266,119 rows), plus hygiene banner and Page 2 audit check. | Caught `binom.test()` `conf.level` bug in audit script; requested console-only overall percentages; directed startup deduplication in `app.R`. | Ran audit script (6 synthetic controls passed), checked duplicate shares, and confirmed live banner shows 266,119 incidents. | \~3.2% slower echoes (2–60 min) or `>100` m offsets remain; a few removed 1–2 min pairs may be secondary crashes. |
+| Redesign Page 2 time series (Ch. 12) | Gemini (11/30/2026) | Added dynamic finding/crossover headlines, focal leader vs. muted peers, direct end-of-line labels, lead-change shading, and light theme. | Specified 5 Ch. 12 storytelling moves on Page 2 time series while keeping underlying data unchanged. | Audited `p2_ts_story()` and plot wiring to confirm unchanged raw values and accurate lead-change detection. | Long locality names or narrow windows can tighten right-edge labels; frequent swaps create dense shading. |
+| Extend Ch. 12 redesign to bar, CI & map views | Gemini (11/30/2026) | Highlighted #1 bars/CIs in focal color vs. light grey peers, enabled direct bar labels by default, removed redundant Page 2 CI legend, and updated Page 2–3 titles to findings. | Directed extending focal-highlight, direct-label, and finding-title rules across all charts. | Checked shared ranked reactives so headlines, bars, labels, and screen-reader summaries match. | Grouped weather bars for 2–3 localities on Page 2 still need a compact legend and can feel tight on narrow screens. |
+| Update Data & Statistics Dictionary PDF | Gemini (11/30/2026) | Updated PDF with deduplication rules/counts, Newey-West HAC formulas, traffic-delay framing, new export fields, and all 8 Page Status checks. | Directed documenting technical formulas and audits in the PDF rather than cluttering the UI. | Cross-checked formulas, thresholds, field names, and 8 audit checks against finalized `app.R`. | Updated PDF must be saved in `www/` (or beside `app.R`) under the exact filename for download. |
+| Attempted fix for CI hover tooltip labels | ChatGPT (Dec 2026) | Generated code attempting to fix CI hover tooltips. | Implemented code in dashboard. | Tested in Shiny to check tooltip accuracy. | Did not resolve tooltip bug; required follow-up fix below. |
+| Fix CI hover tooltip bug (Pages 1 & 2) | Gemini (12/05/2026) | Diagnosed scalar `ifelse(is_pct, ...)` recycling row 1 across all rows; replaced with `fmt_ci_val()` helper and switched `census_name` to `Group` for weather CIs. | Identified that CI hover estimates stayed stuck on the first locality and requested corrected full script. | Ran updated app in Shiny and confirmed hover estimates and bounds update accurately for every locality. | None; hover tooltips align with adjacent CI tables across all views. |
+| Apply Ch. 12 explanatory design to bars & Page 2 line chart | Gemini (12/05/2026) | Highlighted top bars in darker focal colors, added $>50\%$ time-horizon bold-line rule, first major shift dashed callout, and dynamic titles/subtitles on Page 2. | Directed Ch. 12 hierarchy, $>50\%$ emphasis rule, and shift callout; audited plots and flagged duplicate Page 2 legend items. | Visually inspected updated charts in Shiny; confirmed emphasis, text, and shift annotations rendered properly. | 3-month sustained shift heuristic can fall back to shorter crossovers in volatile series; callout text can tighten on narrow screens. |
+| Simplify Page 2 line chart legend | Gemini (12/05/2026) | Hid duplicate marker legend entries (`showlegend = FALSE`) and linked line/point traces via `legendgroup`. | Caught redundant circle/triangle legend entries and directed keeping line-color entries only. | Checked Page 2 comparison chart in Shiny and confirmed single line-color legend entry per locality. | Omitting shapes from legend removes a legend-level monochrome cue, though distinct shapes remain on lines. |
+| Remove internal milestone & deduplication UI text | Gemini (12/05/2026) | Removed M4 and deduplication wording from banners, sidebars, footers, screen-reader summaries, captions, and exports while keeping startup deduplication running. | Directed removing internal project jargon that does not help final viewers interpret visuals. | Reviewed code across UI, server text, and Excel handlers (final live verification pending). | Review companion Data & Statistics Dictionary PDF so wording stays consistent with dashboard. |
+
+```{=latex}
+\endgroup
+```
+:::
+
+{{< pagebreak >}}
+
+## Appendix B: Individual Contribution Ledger
+
+| Date | Who Did It | What Was Produced | How It Was Verified |
+|------------------|------------------|------------------|------------------|
+| 2026-10-17 | Matthew Goldenberg | Investigated Possible Data Sources and Applicability to M1 Requirements | N/A |
+| 2026-10-19 | Matthew Goldenberg | Created Github Repo to make creating and sharing R work easier. | Successfully cloned on machine |
+| 2026-10-19 | Matthew Goldenberg | Created OneDrive to Facilitate Meeting Project Requirements | Successfully used to store and review documents. |
+| 2026-10-21 | Matthew Goldenberg | Created a Virginia only dataset and shared with partner | Maria Analyzed and Noticed One Argument Error That I fixed |
+| 2026-10-21 | Matthew Goldenberg | Wrote a basic draft set to review with partner over the weekend | Reviewed Together on Saturday |
+| 2026-10-23 | Maria Wood | Wrote a draft for M1 | Reviewed Together on Saturday |
+| 2026-10-23 | Maria Wood | Created basic exploratory plots | Reviewed Together on Saturday |
+| 2026-10-24 | Matthew Goldenberg | Finalized M1 | Reviewed Together on Saturday |
+| 2026-10-24 | Maria Wood | Finalized M1 | Reviewed Together on Saturday |
+| 2026-11-08 | Matthew Goldenberg | Using AI, created dashboard version 1 from the accumulation of our M2 work and previous M1 work | Reviewed Together on Tuesday |
+| 2026-11-12 | Maria Wood | Audited M3 dashboard and made changes | Reviewed Together on Sunday |
+| 2026-11-13 | Both | Plotted Shared Interview Questions to Ask About Artifact | Reviewed Together on Saturday |
+| 2026-11-14 | Matthew Goldenberg | Emailed my friend to ask user questions about our Dashboard Artifact | Reviewed Together on Sunday |
+| 2026-11-14 | Matthew Goldenberg | Made simplifying changes to the current dashboard so that it is easier to share for these user questions. | Reviewed during interviews. |
+| 2026-11-14 | Maria Wood | Interviewed two people for peer review | Reviewed Together on Sunday |
+| 2026-11-15 | Both | Discussed Changes to the Dashboard as a result of these interviews. | Reviewed Together on Saturday |
+| 2026-11-15 | Both | Finished answering the questions for M3 | Reviewed Together on Sunday |
+| 2026-11-18 | Matthew Goldenberg | Made changes to the dashboard based off peer interviews | Reviewed Together on Saturday |
+| 2026-11-19 | Maria Wood | Made changes to the dashboard based off peer interviews | Reviewed Together on Saturday |
+| 2026-11-20 | Matthew Goldenberg | Created data dictionary | Reviewed Together on Saturday |
+| 2026-11-21 | Maria Wood | Noticed Bug in CI graphs | Reviewed Together on Saturday |
+| 2026-11-21 | Matthew Goldenberg | Merged both of our changes into one cohesive file | Reviewed Together on Saturday |
+| 2026-11-22 | Maria Wood | Ran reproducibility check | Reviewed Together on Monday |
+| 2026-11-22 | Maria Wood | Checked half of M4 audits | Reviewed Together on Monday |
+| 2026-11-27 | Matthew Goldenberg | Removed near duplicative records from the current dataset. Replaced CI's with CIs that are better for time series months grouped together. | Sent to partner for review. |
+| 2026-11-28 | Matthew Goldenberg | Created and Practiced Slide Deck for Final Presentation | Reviewed Together on Monday |
+| 2026-11-28 | Matthew Goldenberg | Looked into Incorporating Ch 12 content into the current version of the dashboard. | Sent to partner for review. |
+| 2026-11-29 | Maria Wood | Fixed M4 checks | Reviewed Together on Monday |
+| 2026-11-29 | Maria Wood | Made slides for presentation | Reviewed Together on Monday |
+| 2026-11-29 | Maria Wood | Made script for presentation and draft for final paper | Reviewed Together on Saturday |
+| 2026-12-05 | Maria Wood | Tried fixing labels for CI | Reviewed Together on Saturday |
+| 2026-12-05 | Matthew Goldenberg | Made some final changes to the dashboard to fix bugs and other errors using AI | Reviewed Together on Tuesday |
+| 2026-12-05 | Matthew Goldenberg | Wrote the rough draft for my parts on the final paper. | Reviewed Together on Tuesday |
