@@ -197,3 +197,4 @@ Matthew led data extraction, executed a join to census data, and initial data va
 | 2026-12-05 | Maria Wood | Tried fixing labels for CI | Reviewed Together on Saturday |
 | 2026-12-05 | Matthew Goldenberg | Made some final changes to the dashboard to fix bugs and other errors using AI | Reviewed Together on Tuesday |
 | 2026-12-05 | Matthew Goldenberg | Wrote the rough draft for my parts on the final paper. | Reviewed Together on Tuesday |
+| 2026-12-06 | Maria Wood | Wrote the draft for my sections and added  to final paper. | Reviewed Together on Tuesday |
