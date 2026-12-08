@@ -53,7 +53,7 @@ Our question was a major item that changed since M1. When we brainstormed what V
 
 ![A map of severe accident hotspots in Fairfax, Virginia.](figure2.png){#fig-hotspots width="85%"}
 
-Finally, because severity can echo assumptions of financial burden or death and injury, we changed the overall objective of the question to focus on how to reduce traffic disruption due to accidents.
+\noindent Finally, because severity can echo assumptions of financial burden or death and injury, we changed the overall objective of the question to focus on how to reduce traffic disruption due to accidents.
 
 ## What the Artifact Shows and How to Read It
 
@@ -142,6 +142,7 @@ Also, our dashboard is not designed to predict exactly where future accidents wi
 | Apply Ch. 12 explanatory design to bars & Page 2 line chart | Gemini (12/05/2026) | Highlighted top bars in darker focal colors, added $>50\%$ time-horizon bold-line rule, first major shift dashed callout, and dynamic titles/subtitles on Page 2. | Directed Ch. 12 hierarchy, $>50\%$ emphasis rule, and shift callout; audited plots and flagged duplicate Page 2 legend items. | Visually inspected updated charts in Shiny; confirmed emphasis, text, and shift annotations rendered properly. | 3-month sustained shift heuristic can fall back to shorter crossovers in volatile series; callout text can tighten on narrow screens. |
 | Simplify Page 2 line chart legend | Gemini (12/05/2026) | Hid duplicate marker legend entries (`showlegend = FALSE`) and linked line/point traces via `legendgroup`. | Caught redundant circle/triangle legend entries and directed keeping line-color entries only. | Checked Page 2 comparison chart in Shiny and confirmed single line-color legend entry per locality. | Omitting shapes from legend removes a legend-level monochrome cue, though distinct shapes remain on lines. |
 | Remove internal milestone & deduplication UI text | Gemini (12/05/2026) | Removed M4 and deduplication wording from banners, sidebars, footers, screen-reader summaries, captions, and exports while keeping startup deduplication running. | Directed removing internal project jargon that does not help final viewers interpret visuals. | Reviewed code across UI, server text, and Excel handlers (final live verification pending). | Review companion Data & Statistics Dictionary PDF so wording stays consistent with dashboard. |
+| Update Data Dictionary to Current Dashboard | Gemini (12/7/2026) | For all these changes made sure the Dashboard reflected the final polish | None | None | None |
 
 ```{=latex}
 \endgroup
