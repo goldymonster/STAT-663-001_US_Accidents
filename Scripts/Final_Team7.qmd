@@ -33,6 +33,12 @@ execute:
   message: false
 ---
 
+## Data-access instructions
+1. To run the dashboard open app.R
+2. app.R contains the packages and libraries required to run the app on the top of the code.
+3. Copy the install.packages commented out line #6 into your console and run so that you install any packages needed.
+4. Click Run App
+
 ## Research Question and the Decision It Serves
 
 Our project focuses on identifying where severe traffic accidents occur most frequently throughout Virginia and understanding what factors may be associated with those accidents. Our main research question is: Which five Virginia localities experience the highest frequency of severe traffic accidents over time, which weather conditions are most strongly related to these severe accidents within each locality, and where are Virginia’s resources best suited to reduce severe accidents? We chose this question because traffic safety is an important concern for transportation departments, local governments, and public safety officials. Identifying areas with higher numbers of severe accidents can help these decision makers determine where additional investigation and safety resources may be needed. We also wanted to look beyond just the number of accidents. By examining weather conditions and comparing accident counts with population-adjusted rates, we can get a better understanding of the patterns across different localities. The consequence of being wrong is that more burden counties would not receive all the funding they need. Without any information from our artifact, the governor's office and transportation department would continue following previous fiscal cycles. Ultimately, our goal is to provide a tool that helps decision makers identify potential areas of concern and make more informed decisions about where to focus their attention.
@@ -82,6 +88,9 @@ The evidence cannot establish which of our statistical objects are most importan
 Although our dashboard provides useful information about severe traffic accidents in Virginia, it's also important to explain what our project does not establish. Our analysis identifies associations between weather conditions and severe accidents, but it does not prove that weather directly causes these accidents. Other factors, like financial or physical burden, may also contribute to accident severity. Having the highest number of severe accidents does not necessarily mean that a locality has the most dangerous roads. Larger localities may naturally experience more accidents because they have more residents and potentially more vehicles on the road.
 
 Also, our dashboard is not designed to predict exactly where future accidents will happen or determine how much funding each locality should receive. Instead, we see this project as a starting point for identifying patterns and areas that may deserve additional attention. If we were to continue this project, we would like to incorporate additional information including injury count and total financial impact. We could also explore predictive modeling and evaluate whether specific safety interventions reduce severe accidents. Ultimately, our project helps identify where severe traffic accidents delays are concentrated and what patterns are associated with them.
+
+## Authorship disclosure
+Matthew led data extraction, executed a join to census data, and initial data validation checks to look for no unmatched census values and timestamp and severity integrity checks. Maria led the exploratory data analysis and dashboard validation to make sure the confidence intervals are accurate. Both members conducted peer interviews and reviewed all updates/final products. The AI tools used were Genimi and ChatGPT in the fall of 2026, for creating the dashboard, data dictionary, and for formatting different changes such as making the charts into a button and updating the interactive behavior across all three pages. We independently verify our work and have the AI log and Individual Contribution Ledger in our appendix.
 
 {{< pagebreak >}}
 
